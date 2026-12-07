@@ -2,9 +2,10 @@ import { Hourglass } from 'lucide-react';
 import { initials } from '../lib/format.js';
 
 /**
- * The exact lineup for the next round, in the same order the matchmaker
- * will use. Players tied on games are rotated round by round, so this list
- * is a prediction the server actually keeps.
+ * Who is next on court. The list follows the matchmaker's rotation order
+ * (fewest games first, tied players take turns), so it always matches the
+ * lineup the server will build. While a round is in play, players currently
+ * on court are excluded — the list shows only players waiting.
  */
 export default function WaitingList({ state }) {
   const perGame = state.playersPerGame;
@@ -26,15 +27,40 @@ export default function WaitingList({ state }) {
   const queue = (state.queue ?? [])
     .map((id) => playersById.get(id))
     .filter(Boolean);
-  const upNext = queue.slice(0, slots);
-  const sittingNext = queue.slice(slots);
 
-  if (upNext.length === 0) return null;
+  // While a round is in play, the waiting list only shows players who are
+  // not currently on court.
+  const waiting = roundInPlay
+    ? queue.filter((player) => !onCourt.has(player.id))
+    : queue;
+  const upNext = waiting.slice(0, slots);
+  const sittingNext = waiting.slice(slots);
+  const shortfall = roundInPlay ? Math.max(0, slots - waiting.length) : 0;
+
+  if (upNext.length === 0 && sittingNext.length === 0) {
+    return (
+      <section className="panel overflow-hidden">
+        <div className="flex items-center justify-between gap-3 border-b border-line-faint px-4 py-3.5 sm:px-5">
+          <div className="flex items-center gap-2.5">
+            <Hourglass size={15} className="text-faint" aria-hidden="true" />
+            <h2 className="font-display text-lg font-semibold">
+              Waiting list
+            </h2>
+          </div>
+          <span className="badge-lime">Up next</span>
+        </div>
+        <p className="px-4 py-4 text-[12px] leading-relaxed text-muted sm:px-5">
+          Everyone is on court — no one waiting.
+        </p>
+      </section>
+    );
+  }
 
   const courtGroups = [];
   for (let i = 0; i < upNext.length; i += perGame) {
     courtGroups.push(upNext.slice(i, i + perGame));
   }
+  const showCourtLabels = courts > 1 && shortfall === 0;
 
   return (
     <section className="panel overflow-hidden">
@@ -50,20 +76,13 @@ export default function WaitingList({ state }) {
 
       {courtGroups.map((group, courtIndex) => (
         <div key={courtIndex}>
-          {courts > 1 && (
+          {showCourtLabels && (
             <p className="border-b border-line-soft bg-surface-0 px-4 py-1.5 text-[10px] font-semibold uppercase tracking-[0.16em] text-faint sm:px-5">
               Court {courtIndex + 1}
             </p>
           )}
-          <ul
-            className={
-              courtIndex > 0
-                ? 'divide-y divide-line-soft'
-                : 'divide-y divide-line-soft'
-            }
-          >
+          <ul className="divide-y divide-line-soft">
             {group.map((player, index) => {
-              const playing = onCourt.has(player.id);
               const number = courtIndex * perGame + index + 1;
               return (
                 <li
@@ -79,15 +98,6 @@ export default function WaitingList({ state }) {
                   <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-strong">
                     {player.name}
                   </span>
-                  {playing && (
-                    <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-accent-soft bg-accent-wash-soft px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-accent-soft">
-                      <span
-                        className="h-1 w-1 rounded-full bg-live-dot"
-                        aria-hidden="true"
-                      />
-                      On court
-                    </span>
-                  )}
                   <span className="shrink-0 font-mono text-[11px] tabular-nums text-muted">
                     {player.games} gp
                   </span>
@@ -97,6 +107,14 @@ export default function WaitingList({ state }) {
           </ul>
         </div>
       ))}
+
+      {shortfall > 0 && (
+        <p className="border-t border-line-soft bg-surface-0 px-4 py-2.5 text-[11px] leading-relaxed text-faint sm:px-5">
+          The next round also needs{' '}
+          {shortfall === 1 ? '1 player' : `${shortfall} players`} from the
+          current court.
+        </p>
+      )}
 
       {sittingNext.length > 0 && (
         <div className="border-t border-line-soft bg-surface-0 px-4 py-3 sm:px-5">
