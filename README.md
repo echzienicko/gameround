@@ -64,6 +64,33 @@ Browsers only install PWAs from HTTPS (or `localhost`). For a phone on the same
 network, serve the app through HTTPS — a reverse proxy or tunnel — rather than
 plain `http://192.168.x.x`.
 
+## Deploy for free (Render + Upstash)
+
+The server runs anywhere Node runs. Render's free tier has no persistent disk,
+so for free hosting the state is stored in a free **Upstash Redis** database
+instead of the local JSON file. Without the Upstash environment variables the
+server keeps using `server/data.json`, so local development is unchanged.
+
+1. Create a free [Upstash](https://upstash.com) account and a Redis database
+   (no card required). Copy its **REST URL** and **REST token**.
+2. Push this repo to GitHub.
+3. On [Render](https://render.com): **New + → Blueprint** and connect the repo.
+   The included `render.yaml` creates a free web service (build:
+   `npm install && npm run build`, start: `npm start`, health check:
+   `/api/health`).
+4. In the Render service's **Environment**, set:
+   - `UPSTASH_REDIS_REST_URL` — the REST URL from Upstash
+   - `UPSTASH_REDIS_REST_TOKEN` — the REST token from Upstash
+5. Deploy. One URL serves the app and the API
+   (`https://gameround-xxxx.onrender.com`), and it's installable as a PWA.
+
+Notes:
+
+- Free instances sleep after ~15 minutes of inactivity and take a few seconds
+  to wake up. Stats survive sleeps and redeploys because they live in Upstash.
+- If you ever host somewhere with a disk, just set `PORT` and `DATA_FILE`
+  instead — the Upstash path is only used when its variables are present.
+
 ## How the rotation works
 
 1. **Fewest games first.** Round selection starts with the players who have

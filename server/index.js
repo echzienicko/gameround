@@ -64,7 +64,20 @@ function normalize(data) {
 
 let state;
 
-function load() {
+/* ------------------------------------------------------------------ */
+/* Persistence: local JSON file by default, Upstash Redis when the    */
+/* UPSTASH_* env vars are set (free hosting platforms without a disk) */
+/* ------------------------------------------------------------------ */
+
+const upstashUrl = (process.env.UPSTASH_REDIS_REST_URL ?? '').replace(/\/$/, '');
+const upstashToken = process.env.UPSTASH_REDIS_REST_TOKEN ?? '';
+const STATE_KEY = 'gameround:state';
+
+function usingUpstash() {
+  return Boolean(upstashUrl && upstashToken);
+}
+
+function loadFromFile() {
   try {
     state = normalize(JSON.parse(fs.readFileSync(dataFile, 'utf8')));
   } catch (error) {
@@ -75,14 +88,70 @@ function load() {
   }
 }
 
-function save() {
-  fs.mkdirSync(path.dirname(dataFile), { recursive: true });
-  const tempFile = `${dataFile}.${process.pid}.tmp`;
-  fs.writeFileSync(tempFile, JSON.stringify(state, null, 2));
-  fs.renameSync(tempFile, dataFile);
+async function loadFromUpstash() {
+  const response = await fetch(`${upstashUrl}/get/${STATE_KEY}`, {
+    headers: { Authorization: `Bearer ${upstashToken}` },
+  });
+  if (!response.ok) {
+    throw new Error(`Upstash GET failed (${response.status})`);
+  }
+  const data = await response.json();
+  if (data.result === null || data.result === undefined) {
+    state = freshState();
+    return;
+  }
+  try {
+    state = normalize(JSON.parse(data.result));
+  } catch {
+    console.warn('Upstash held invalid JSON — starting fresh.');
+    state = freshState();
+  }
 }
 
-load();
+async function loadState() {
+  if (usingUpstash()) {
+    try {
+      await loadFromUpstash();
+      console.log('State loaded from Upstash Redis.');
+      return;
+    } catch (error) {
+      console.warn(`Could not load from Upstash: ${error.message}`);
+    }
+  }
+  loadFromFile();
+}
+
+/**
+ * Saves are serialized through a promise chain so that concurrent requests
+ * can never write an older snapshot last (the file path used to be
+ * synchronous; the Upstash path is a network call).
+ */
+let persistChain = Promise.resolve();
+
+function persist() {
+  const snapshot = JSON.stringify(state, null, 2);
+  persistChain = persistChain.then(async () => {
+    if (usingUpstash()) {
+      const response = await fetch(`${upstashUrl}/set/${STATE_KEY}`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${upstashToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: snapshot,
+      });
+      if (!response.ok) {
+        throw new Error(`Upstash SET failed (${response.status})`);
+      }
+      return;
+    }
+    fs.mkdirSync(path.dirname(dataFile), { recursive: true });
+    const tempFile = `${dataFile}.${process.pid}.tmp`;
+    fs.writeFileSync(tempFile, snapshot);
+    fs.renameSync(tempFile, dataFile);
+  });
+  return persistChain;
+}
 
 const app = express();
 app.use(express.json({ limit: '100kb' }));
@@ -98,7 +167,7 @@ app.get('/api/state', (req, res) => {
   sendState(res);
 });
 
-app.post('/api/players', (req, res) => {
+app.post('/api/players', async (req, res) => {
   const name = String(req.body?.name ?? '')
     .replace(/\s+/g, ' ')
     .trim();
@@ -122,11 +191,11 @@ app.post('/api/players', (req, res) => {
   }
 
   state.players.push({ id: randomUUID(), name });
-  save();
+  await persist();
   sendState(res, 201);
 });
 
-app.delete('/api/players/:id', (req, res) => {
+app.delete('/api/players/:id', async (req, res) => {
   if (state.started) {
     return res
       .status(409)
@@ -143,11 +212,11 @@ app.delete('/api/players/:id', (req, res) => {
     const fillable = Math.floor(state.players.length / state.playersPerGame);
     state.courtLimit = Math.max(1, Math.min(state.courtLimit, fillable));
   }
-  save();
+  await persist();
   sendState(res);
 });
 
-app.post('/api/start', (req, res) => {
+app.post('/api/start', async (req, res) => {
   if (state.started) {
     return res.status(409).json({ error: 'A session is already running.' });
   }
@@ -160,11 +229,11 @@ app.post('/api/start', (req, res) => {
   state.playersPerGame = PLAYERS_PER_GAME;
   state.started = true;
   state.rounds = [];
-  save();
+  await persist();
   sendState(res);
 });
 
-app.patch('/api/settings', (req, res) => {
+app.patch('/api/settings', async (req, res) => {
   if (!req.body || !('courtLimit' in req.body)) {
     return res.status(400).json({ error: 'Nothing to update.' });
   }
@@ -182,11 +251,11 @@ app.patch('/api/settings', (req, res) => {
   }
 
   state.courtLimit = courtLimit;
-  save();
+  await persist();
   sendState(res);
 });
 
-app.post('/api/rounds', (req, res) => {
+app.post('/api/rounds', async (req, res) => {
   if (!state.started) {
     return res.status(409).json({ error: 'Start a session first.' });
   }
@@ -207,11 +276,11 @@ app.post('/api/rounds', (req, res) => {
   }
 
   state.rounds.push(createRound(state));
-  save();
+  await persist();
   sendState(res, 201);
 });
 
-app.delete('/api/rounds/last', (req, res) => {
+app.delete('/api/rounds/last', async (req, res) => {
   const lastRound = state.rounds.at(-1);
   if (!lastRound) {
     return res.status(404).json({ error: 'There is no round to undo.' });
@@ -225,11 +294,11 @@ app.delete('/api/rounds/last', (req, res) => {
     });
   }
   state.rounds.pop();
-  save();
+  await persist();
   sendState(res);
 });
 
-app.patch('/api/games/:id', (req, res) => {
+app.patch('/api/games/:id', async (req, res) => {
   const winner = req.body?.winner ?? null;
   if (winner !== null && winner !== 'A' && winner !== 'B') {
     return res
@@ -241,7 +310,7 @@ app.patch('/api/games/:id', (req, res) => {
     const game = round.games.find((entry) => entry.id === req.params.id);
     if (game) {
       game.winner = winner;
-      save();
+      await persist();
       return sendState(res);
     }
   }
@@ -249,13 +318,13 @@ app.patch('/api/games/:id', (req, res) => {
   return res.status(404).json({ error: 'Game not found.' });
 });
 
-app.post('/api/reset', (req, res) => {
+app.post('/api/reset', async (req, res) => {
   state.rounds = [];
   state.started = false;
   if (req.body?.clearPlayers === true) {
     state.players = [];
   }
-  save();
+  await persist();
   sendState(res);
 });
 
@@ -277,9 +346,19 @@ if (fs.existsSync(distDir)) {
 app.use((error, req, res, next) => {
   console.error(error);
   if (res.headersSent) return next(error);
-  res.status(500).json({ error: 'Something went wrong on the server.' });
+  const saveFailed = /Upstash (GET|SET) failed/.test(error.message ?? '');
+  res.status(500).json({
+    error: saveFailed
+      ? 'Could not save the latest change. Please try again.'
+      : 'Something went wrong on the server.',
+  });
 });
 
-app.listen(PORT, () => {
-  console.log(`GameRound API listening on http://localhost:${PORT}`);
-});
+async function start() {
+  await loadState();
+  app.listen(PORT, () => {
+    console.log(`GameRound API listening on http://localhost:${PORT}`);
+  });
+}
+
+start();

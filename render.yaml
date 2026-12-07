@@ -6,12 +6,11 @@ services:
     buildCommand: npm install && npm run build
     startCommand: npm start
     healthCheckPath: /api/health
-    disk:
-      name: gameround-data
-      mountPath: /opt/render/project/src/server
-      sizeGB: 1
     envVars:
       - key: NODE_VERSION
         value: 22
-      - key: DATA_FILE
-        value: /opt/render/project/src/server/data.json
+      # Set these two in the Render dashboard (they're secrets):
+      - key: UPSTASH_REDIS_REST_URL
+        sync: false
+      - key: UPSTASH_REDIS_REST_TOKEN
+        sync: false
