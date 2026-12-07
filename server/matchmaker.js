@@ -50,13 +50,52 @@ export function computeStats(players, rounds) {
   return stats;
 }
 
-function shuffle(items) {
-  const copy = [...items];
-  for (let i = copy.length - 1; i > 0; i -= 1) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [copy[i], copy[j]] = [copy[j], copy[i]];
+/**
+ * Like computeStats, but assumes every undecided game finishes (each of its
+ * players gains one game). Used to predict the next round's rotation while
+ * the current round is still in play — the next round can't be generated
+ * until those games are decided anyway.
+ */
+function projectedStats(players, rounds) {
+  const stats = computeStats(players, rounds);
+  for (const round of rounds) {
+    for (const game of round.games ?? []) {
+      if (game.winner === 'A' || game.winner === 'B') continue;
+      for (const id of [...(game.teamA ?? []), ...(game.teamB ?? [])]) {
+        const entry = stats.get(id);
+        if (entry) entry.games += 1;
+      }
+    }
   }
-  return copy;
+  return stats;
+}
+
+/**
+ * Deterministic rotation order for the upcoming round: fewest projected
+ * games first, ties broken by rotating each tied group by the upcoming
+ * round number so tied players take turns sitting out. Exposed in the view
+ * as `queue`, so the waiting list always matches the round the matchmaker
+ * will actually build.
+ */
+function rotationOrder(players, rounds) {
+  const stats = projectedStats(players, rounds);
+  const buckets = new Map();
+  for (const player of players) {
+    const games = stats.get(player.id)?.games ?? 0;
+    if (!buckets.has(games)) buckets.set(games, []);
+    buckets.get(games).push(player);
+  }
+
+  const nextNumber = rounds.length + 1;
+  return [...buckets.keys()]
+    .sort((a, b) => a - b)
+    .flatMap((games) => {
+      const bucket = [...buckets.get(games)].sort((a, b) =>
+        a.name.localeCompare(b.name),
+      );
+      const offset = bucket.length <= 1 ? 0 : nextNumber % bucket.length;
+      return [...bucket.slice(offset), ...bucket.slice(0, offset)];
+    });
 }
 
 function pairKey(a, b) {
@@ -179,8 +218,10 @@ function splitTeams(ids, stats, history) {
 }
 
 /**
- * Build the next round. All players with the fewest games are picked first,
- * so the gap between the most and least games played never exceeds one.
+ * Build the next round. Selection follows rotationOrder — fewest projected
+ * games first with tied players rotated round by round — so the waiting list
+ * shown in the UI is exactly the lineup that gets built. Sides are then
+ * split within each court by win/loss balance and pairing history.
  */
 export function createRound(state) {
   const perGame = state.playersPerGame;
@@ -192,20 +233,10 @@ export function createRound(state) {
   const stats = computeStats(state.players, state.rounds);
   const history = buildPairHistory(state.rounds);
 
-  const buckets = new Map();
-  for (const player of state.players) {
-    const games = stats.get(player.id)?.games ?? 0;
-    if (!buckets.has(games)) buckets.set(games, []);
-    buckets.get(games).push(player);
-  }
-
-  // Lowest games first, shuffled within each group so lineups vary.
-  const ordered = [...buckets.keys()]
-    .sort((a, b) => a - b)
-    .flatMap((games) => shuffle(buckets.get(games)));
+  const ordered = rotationOrder(state.players, state.rounds);
 
   const slots = gamesCount * perGame;
-  const playing = shuffle(ordered.slice(0, slots));
+  const playing = ordered.slice(0, slots);
   const sittingOut = ordered.slice(slots).map((player) => player.id);
 
   const games = [];
@@ -315,6 +346,9 @@ export function buildView(state) {
     courts,
     players,
     rounds,
+    queue: rotationOrder(state.players, state.rounds).map(
+      (player) => player.id,
+    ),
     minGames,
     maxGames,
     totalGames,

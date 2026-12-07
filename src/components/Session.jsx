@@ -12,6 +12,7 @@ import GameCard from './GameCard.jsx';
 import Standings from './Standings.jsx';
 import History from './History.jsx';
 import CourtPicker from './CourtPicker.jsx';
+import WaitingList from './WaitingList.jsx';
 
 function StatCard({ icon: Icon, label, value, hint }) {
   return (
@@ -33,21 +34,6 @@ function StatCard({ icon: Icon, label, value, hint }) {
 function FairnessCard({ state }) {
   const allLevel = state.balanced || state.rounds.length === 0;
   const gap = state.maxGames - state.minGames;
-  const lastRound = state.rounds.at(-1) ?? null;
-  const roundInPlay = Boolean(lastRound && !lastRound.completed);
-  const onCourt = new Set(
-    roundInPlay
-      ? (lastRound.games ?? []).flatMap((game) => [
-          ...game.teamA,
-          ...game.teamB,
-        ])
-      : [],
-  );
-  const atMinGames = [...state.players]
-    .filter((player) => player.games === state.minGames)
-    .sort((a, b) => a.name.localeCompare(b.name));
-  const waiting = atMinGames.filter((player) => !onCourt.has(player.id));
-  const firstInLine = waiting.length > 0 ? waiting : atMinGames;
 
   return (
     <section className="panel p-4 sm:p-5">
@@ -97,29 +83,6 @@ function FairnessCard({ state }) {
                 : `Everyone is level in ${state.roundsUntilBalanced} more rounds.`}
             </p>
           )}
-          <p className="mt-4 text-[10px] font-semibold uppercase tracking-[0.14em] text-faint">
-            {roundInPlay ? 'Next in line' : 'First in line'}
-          </p>
-          <div className="mt-2 flex flex-wrap gap-1.5">
-            {firstInLine.map((player) => {
-              const playing = onCourt.has(player.id);
-              return (
-                <span
-                  key={player.id}
-                  className="chip"
-                  title={playing ? 'Playing now' : undefined}
-                >
-                  {playing && (
-                    <span
-                      className="h-1.5 w-1.5 rounded-full bg-live-dot"
-                      aria-hidden="true"
-                    />
-                  )}
-                  {player.name}
-                </span>
-              );
-            })}
-          </div>
         </>
       )}
 
@@ -321,6 +284,7 @@ export default function Session({
         />
 
         <aside className="space-y-6">
+          <WaitingList state={state} />
           <section className="panel p-4 sm:p-5">
             <div className="flex items-center justify-between gap-3">
               <div>

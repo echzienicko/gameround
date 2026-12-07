@@ -94,7 +94,8 @@ Notes:
 ## How the rotation works
 
 1. **Fewest games first.** Round selection starts with the players who have
-   played the least. Ties are shuffled so lineups vary from round to round.
+   played the least. Tied players take turns: each tied group rotates round
+   by round, and the waiting list always shows the exact lineup coming next.
 2. **Mixed, balanced teams.** Partners are re-mixed every round. Within each
    game, every possible team split is scored by total wins, with repeated
    teammates penalized first, then repeated matchups, so sides stay competitive
