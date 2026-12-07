@@ -33,9 +33,21 @@ function StatCard({ icon: Icon, label, value, hint }) {
 function FairnessCard({ state }) {
   const allLevel = state.balanced || state.rounds.length === 0;
   const gap = state.maxGames - state.minGames;
-  const firstInLine = [...state.players]
+  const lastRound = state.rounds.at(-1) ?? null;
+  const roundInPlay = Boolean(lastRound && !lastRound.completed);
+  const onCourt = new Set(
+    roundInPlay
+      ? (lastRound.games ?? []).flatMap((game) => [
+          ...game.teamA,
+          ...game.teamB,
+        ])
+      : [],
+  );
+  const atMinGames = [...state.players]
     .filter((player) => player.games === state.minGames)
     .sort((a, b) => a.name.localeCompare(b.name));
+  const waiting = atMinGames.filter((player) => !onCourt.has(player.id));
+  const firstInLine = waiting.length > 0 ? waiting : atMinGames;
 
   return (
     <section className="panel p-4 sm:p-5">
@@ -86,14 +98,27 @@ function FairnessCard({ state }) {
             </p>
           )}
           <p className="mt-4 text-[10px] font-semibold uppercase tracking-[0.14em] text-faint">
-            First in line
+            {roundInPlay ? 'Next in line' : 'First in line'}
           </p>
           <div className="mt-2 flex flex-wrap gap-1.5">
-            {firstInLine.map((player) => (
-              <span key={player.id} className="chip">
-                {player.name}
-              </span>
-            ))}
+            {firstInLine.map((player) => {
+              const playing = onCourt.has(player.id);
+              return (
+                <span
+                  key={player.id}
+                  className="chip"
+                  title={playing ? 'Playing now' : undefined}
+                >
+                  {playing && (
+                    <span
+                      className="h-1.5 w-1.5 rounded-full bg-live-dot"
+                      aria-hidden="true"
+                    />
+                  )}
+                  {player.name}
+                </span>
+              );
+            })}
           </div>
         </>
       )}

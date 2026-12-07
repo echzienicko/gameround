@@ -17,6 +17,7 @@ export default function Standings({
       a.name.localeCompare(b.name),
   );
 
+  const roundInPlay = Boolean(currentRound && !currentRound.completed);
   const playingIds = new Set(
     (currentRound?.games ?? []).flatMap((game) => [
       ...game.teamA,
@@ -54,8 +55,9 @@ export default function Standings({
 
         <div className="space-y-1">
           {sorted.map((player) => {
-            const firstInLine = player.games === minGames;
             const playing = playingIds.has(player.id);
+            const firstInLine =
+              player.games === minGames && !(roundInPlay && playing);
             return (
               <div
                 key={player.id}
@@ -106,7 +108,8 @@ export default function Standings({
       </div>
 
       <p className="mt-3 text-[10px] leading-relaxed text-ghost">
-        GP includes the round in play. Win% only counts decided games.
+        GP counts only games with a recorded result. Win% only counts decided
+        games.
       </p>
 
       <form

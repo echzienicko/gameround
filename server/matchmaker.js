@@ -11,8 +11,10 @@ export function effectiveCourts(players, playersPerGame, courtLimit) {
 }
 
 /**
- * Games played counts every scheduled game (including a round currently in
- * progress). Wins/losses only count games with a recorded result.
+ * Games played counts only games with a recorded result: a game counts for
+ * its four players once a winner has been decided. Wins/losses come from the
+ * same decided games. Undecided games (a round in progress) contribute
+ * nothing, so the rotation and standings only reflect completed games.
  */
 export function computeStats(players, rounds) {
   const stats = new Map(
@@ -21,6 +23,8 @@ export function computeStats(players, rounds) {
 
   for (const round of rounds) {
     for (const game of round.games ?? []) {
+      if (game.winner !== 'A' && game.winner !== 'B') continue;
+
       for (const id of game.teamA ?? []) {
         const entry = stats.get(id);
         if (entry) entry.games += 1;
@@ -30,17 +34,15 @@ export function computeStats(players, rounds) {
         if (entry) entry.games += 1;
       }
 
-      if (game.winner === 'A' || game.winner === 'B') {
-        const winners = game.winner === 'A' ? game.teamA : game.teamB;
-        const losers = game.winner === 'A' ? game.teamB : game.teamA;
-        for (const id of winners ?? []) {
-          const entry = stats.get(id);
-          if (entry) entry.wins += 1;
-        }
-        for (const id of losers ?? []) {
-          const entry = stats.get(id);
-          if (entry) entry.losses += 1;
-        }
+      const winners = game.winner === 'A' ? game.teamA : game.teamB;
+      const losers = game.winner === 'A' ? game.teamB : game.teamA;
+      for (const id of winners ?? []) {
+        const entry = stats.get(id);
+        if (entry) entry.wins += 1;
+      }
+      for (const id of losers ?? []) {
+        const entry = stats.get(id);
+        if (entry) entry.losses += 1;
       }
     }
   }
