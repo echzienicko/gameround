@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: gameround
+    runtime: node
+    plan: free
+    buildCommand: npm install && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    disk:
+      name: gameround-data
+      mountPath: /opt/render/project/src/server
+      sizeGB: 1
+    envVars:
+      - key: NODE_VERSION
+        value: 22
+      - key: DATA_FILE
+        value: /opt/render/project/src/server/data.json

@@ -1,0 +1,126 @@
+# GameRound
+
+A fair 2v2 pickup-game rotation. Add the players and GameRound builds each
+round for you: every game is 2v2 with freshly mixed partners, players with the
+fewest games go first, and teams are split using win/loss records. Sitting out
+rotates automatically. The gap stays at one game for players who start
+together, late arrivals are prioritized until they catch up, and full rotations
+end with every player on the same number of games.
+
+Built with **React + Vite + Tailwind CSS** on the front end and **Express** on
+the back end. Stats are saved server-side in a JSON file, so every device
+pointed at the app shares the same session. The front end is an installable
+**Progressive Web App** with an offline app shell.
+
+## Run it
+
+```bash
+npm install
+npm run dev
+```
+
+- Web app: http://localhost:5173
+- API: http://localhost:3001
+
+For production:
+
+```bash
+npm run build
+npm start
+```
+
+The Express server serves the built app from `dist/` on port 3001. Set `PORT`
+and `DATA_FILE` environment variables if you want a different port or storage
+location.
+
+## Light and dark mode
+
+The header has a sun/moon toggle. On first visit the app follows the operating
+system's color preference; the choice you make is saved in `localStorage` and
+applied before the first paint, so reloads and installed-app launches don't
+flash the wrong theme. The browser theme color also updates to match.
+
+Theme colors are CSS variables in `src/index.css` (`html[data-theme="light"]`
+and the default dark block), with semantic utilities such as `text-muted`,
+`bg-surface-2`, and `border-line` used by the components.
+
+## Install as an app (PWA)
+
+The production build ships a web manifest, maskable icons, and a Workbox
+service worker. Open the app in a mobile or desktop browser and use the
+browser's **Install app** action (an **Install app** button also appears in the
+footer when the browser offers it). Installed, it opens full-screen with its
+own icon.
+
+The app shell and the most recent `/api/state` response are cached, so the
+last loaded lineup opens offline. Round changes still need a connection to
+reach the server; while offline the app shows a banner and any action reports
+that it could not save.
+
+PWA generation is configured in `vite.config.js`. The icons live in `public/`
+and were generated from `public/icon.svg`.
+
+Browsers only install PWAs from HTTPS (or `localhost`). For a phone on the same
+network, serve the app through HTTPS — a reverse proxy or tunnel — rather than
+plain `http://192.168.x.x`.
+
+## How the rotation works
+
+1. **Fewest games first.** Round selection starts with the players who have
+   played the least. Ties are shuffled so lineups vary from round to round.
+2. **Mixed, balanced teams.** Partners are re-mixed every round. Within each
+   game, every possible team split is scored by total wins, with repeated
+   teammates penalized first, then repeated matchups, so sides stay competitive
+   and pairings stay fresh.
+3. **Equal playing time.** Sit-outs rotate automatically. The gap between the
+   most and least games played stays at one for the starting lineup, and the
+   app projects how many rounds remain until everyone is perfectly level.
+4. **Late arrivals welcome.** Add a player mid-session and they jump to the
+   front of the line until they catch up.
+
+Win/loss records count every player on the team. Win% only counts games with a
+recorded result; games played includes a round currently in play.
+
+## Data
+
+Session data lives in `server/data.json` (created automatically, git-ignored).
+Deleting that file starts everything fresh. In the UI:
+
+- **End session** clears rounds/results but keeps the lineup for the next night.
+- **Clear lineup** (lobby only) removes all players.
+- **Undo round** is available while a round has no recorded results.
+
+Only one shared session exists at a time, which suits a single game night. If
+you need multiple concurrent rooms or user accounts, that would require adding
+a session/room model and auth.
+
+## API
+
+| Method | Path               | Purpose                              |
+| ------ | ------------------ | ------------------------------------ |
+| GET    | `/api/state`       | Full app state + computed standings  |
+| POST   | `/api/players`     | Add a player (`{ name }`)            |
+| DELETE | `/api/players/:id` | Remove a player (lobby only)         |
+| POST   | `/api/start`       | Start a 2v2 session                  |
+| POST   | `/api/rounds`      | Generate the next round              |
+| DELETE | `/api/rounds/last` | Undo the latest unfinished round     |
+| PATCH  | `/api/games/:id`   | Set/clear a result (`{ winner }`)    |
+| POST   | `/api/reset`       | End session (`{ clearPlayers? }`)    |
+
+## Project layout
+
+```
+server/
+  index.js        Express routes + JSON persistence
+  matchmaker.js   Rotation, team balancing, fairness projection
+src/
+  App.jsx         Session lifecycle, global actions, online status
+  components/     Header, Lobby, Session, GameCard, Standings, History
+  api.js          Fetch wrapper
+public/           PWA icons and favicon assets
+vite.config.js    React, Tailwind, and vite-plugin-pwa setup
+```
+
+The UI is mobile-first: single-column cards on phones, two-column courts and a
+sidebar from tablet width up, 16px inputs to stop iOS zoom, safe-area padding
+for installed PWAs, and larger touch targets on small screens.
