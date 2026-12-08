@@ -258,6 +258,65 @@ export function createRound(state) {
 }
 
 /**
+ * Build a round from a host-chosen lineup. Each game is `{ teamA, teamB }`
+ * with `playersPerGame / 2` player IDs per team. A player may appear at most
+ * once per round; anyone left out sits the round. Returns `{ error }` for an
+ * invalid lineup, otherwise `{ round }`.
+ */
+export function buildManualRound(state, games) {
+  const perTeam = state.playersPerGame / 2;
+  const known = new Set(state.players.map((player) => player.id));
+  const used = new Set();
+  const built = [];
+
+  if (!Array.isArray(games) || games.length === 0) {
+    return { error: 'Pick at least one court.' };
+  }
+
+  for (const [index, game] of games.entries()) {
+    const teamA = Array.isArray(game?.teamA) ? game.teamA : [];
+    const teamB = Array.isArray(game?.teamB) ? game.teamB : [];
+    const ids = [...teamA, ...teamB];
+
+    if (teamA.length !== perTeam || teamB.length !== perTeam) {
+      return {
+        error: `Court ${index + 1} needs ${perTeam} players per team.`,
+      };
+    }
+    if (ids.some((id) => typeof id !== 'string' || !known.has(id))) {
+      return { error: `Court ${index + 1} has an unknown player.` };
+    }
+    if (new Set(ids).size !== ids.length) {
+      return { error: `Court ${index + 1} lists the same player twice.` };
+    }
+    if (ids.some((id) => used.has(id))) {
+      return { error: 'A player can only play on one court per round.' };
+    }
+
+    ids.forEach((id) => used.add(id));
+    built.push({
+      id: randomUUID(),
+      teamA: [...teamA],
+      teamB: [...teamB],
+      winner: null,
+    });
+  }
+
+  return {
+    round: {
+      id: randomUUID(),
+      number: state.rounds.length + 1,
+      games: built,
+      sittingOut: state.players
+        .filter((player) => !used.has(player.id))
+        .map((player) => player.id),
+      createdAt: new Date().toISOString(),
+      manual: true,
+    },
+  };
+}
+
+/**
  * Round-capacity simulation. Greedy selection by fewest games is deterministic
  * at the count level, so this tells us how many more rounds until every player
  * has the same number of games.

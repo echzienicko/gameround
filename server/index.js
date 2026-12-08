@@ -4,8 +4,10 @@ import path from 'node:path';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import {
+  buildManualRound,
   buildView,
   createRound,
+  effectiveCourts,
   PLAYERS_PER_GAME,
 } from './matchmaker.js';
 
@@ -516,6 +518,65 @@ app.post(
       }
 
       state.rounds.push(createRound(state));
+      await persistSession(req.sessionRecord);
+      return sendState(res, 201, req.sessionRecord);
+    } catch (error) {
+      return next(error);
+    }
+  },
+);
+
+app.post(
+  '/api/sessions/:id/rounds/manual',
+  sessionGuard,
+  requireCreator,
+  async (req, res, next) => {
+    try {
+      const { state } = req.sessionRecord;
+      if (!state.started) {
+        return res.status(409).json({ error: 'Start a session first.' });
+      }
+
+      const lastRound = state.rounds.at(-1);
+      if (
+        lastRound &&
+        lastRound.games.some(
+          (game) => game.winner !== 'A' && game.winner !== 'B',
+        )
+      ) {
+        return res.status(409).json({
+          error: 'Record all results for the current round first.',
+        });
+      }
+      if (state.players.length < PLAYERS_PER_GAME) {
+        return res.status(400).json({
+          error: `You need at least ${PLAYERS_PER_GAME} players to build a round.`,
+        });
+      }
+
+      const maxCourts = effectiveCourts(
+        state.players,
+        state.playersPerGame,
+        state.courtLimit,
+      );
+      const games = req.body?.games;
+      if (!Array.isArray(games) || games.length === 0) {
+        return res.status(400).json({ error: 'Pick at least one court.' });
+      }
+      if (games.length > maxCourts) {
+        return res.status(400).json({
+          error: `You can set up at most ${maxCourts} ${
+            maxCourts === 1 ? 'court' : 'courts'
+          } right now.`,
+        });
+      }
+
+      const result = buildManualRound(state, games);
+      if (result.error) {
+        return res.status(400).json({ error: result.error });
+      }
+
+      state.rounds.push(result.round);
       await persistSession(req.sessionRecord);
       return sendState(res, 201, req.sessionRecord);
     } catch (error) {

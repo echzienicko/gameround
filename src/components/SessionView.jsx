@@ -13,6 +13,7 @@ import Header from './Header.jsx';
 import Lobby from './Lobby.jsx';
 import Session from './Session.jsx';
 import Results from './Results.jsx';
+import ManualRoundDialog from './ManualRoundDialog.jsx';
 import ConfirmDialog from './ConfirmDialog.jsx';
 import InstallButton from './InstallButton.jsx';
 import { api } from '../api.js';
@@ -24,6 +25,7 @@ export default function SessionView({ sessionId }) {
   const [error, setError] = useState('');
   const [notFound, setNotFound] = useState(false);
   const [dialog, setDialog] = useState(null);
+  const [manualOpen, setManualOpen] = useState(false);
   const [online, setOnline] = useState(() => navigator.onLine);
   const [resultsDismissed, setResultsDismissed] = useState(false);
   const busyRef = useRef(false);
@@ -138,6 +140,11 @@ export default function SessionView({ sessionId }) {
     run(() => api.removePlayer(sessionId, playerId));
   const handleStart = () => run(() => api.startSession(sessionId));
   const handleGenerate = () => run(() => api.generateRound(sessionId));
+  const handleManualStart = async (games) => {
+    const ok = await run(() => api.createManualRound(sessionId, games));
+    if (ok) setManualOpen(false);
+    return ok;
+  };
   const handleUndo = () => run(() => api.undoRound(sessionId));
   const handleSetWinner = (gameId, winner) =>
     run(() => api.setWinner(sessionId, gameId, winner));
@@ -146,6 +153,10 @@ export default function SessionView({ sessionId }) {
 
   const closeDialog = useCallback(() => {
     if (!busy) setDialog(null);
+  }, [busy]);
+
+  const closeManual = useCallback(() => {
+    if (!busy) setManualOpen(false);
   }, [busy]);
 
   const handleDialogConfirm = async () => {
@@ -272,6 +283,7 @@ export default function SessionView({ sessionId }) {
             busy={busy}
             readOnly={readOnly}
             onGenerate={handleGenerate}
+            onManual={() => setManualOpen(true)}
             onUndo={handleUndo}
             onSetWinner={handleSetWinner}
             onAddPlayer={handleAddPlayer}
@@ -312,7 +324,7 @@ export default function SessionView({ sessionId }) {
       </footer>
 
       {error && (
-        <div className="fixed bottom-[calc(1rem+env(safe-area-inset-bottom))] left-1/2 z-40 w-[calc(100%-2rem)] max-w-md -translate-x-1/2">
+        <div className="fixed bottom-[calc(1rem+env(safe-area-inset-bottom))] left-1/2 z-[60] w-[calc(100%-2rem)] max-w-md -translate-x-1/2">
           <div className="animate-rise flex items-start gap-3 rounded-xl border border-danger-line bg-toast px-4 py-3 shadow-2xl">
             <AlertCircle
               size={16}
@@ -332,6 +344,15 @@ export default function SessionView({ sessionId }) {
             </button>
           </div>
         </div>
+      )}
+
+      {manualOpen && state.started && !readOnly && (
+        <ManualRoundDialog
+          state={state}
+          busy={busy}
+          onCancel={closeManual}
+          onStart={handleManualStart}
+        />
       )}
 
       {dialog && (

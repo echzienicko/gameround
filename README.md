@@ -7,6 +7,10 @@ rotates automatically. The gap stays at one game for players who start
 together, late arrivals are prioritized until they catch up, and full rotations
 end with every player on the same number of games.
 
+Prefer to run the court yourself? The host can also **build a round manually**:
+pick who plays on each court and who partners with whom, and anyone left out
+sits that round.
+
 Built with **React + Vite + Tailwind CSS** on the front end and **Express** on
 the back end. The front end is an installable **Progressive Web App** with an
 offline app shell.
@@ -18,8 +22,8 @@ The landing page offers two roles:
 - **Host a session** — creates a session with a random join code (shown in the
   URL as `#/s/CODE`). The host device gets a secret creator key stored in its
   browser and has full control: add players, start rounds, record winners,
-  change courts, and end the session. A **Copy link** button in the header
-  shares the read-only join URL.
+  change courts, build rounds manually, and end the session. A **Copy link**
+  button in the header shares the read-only join URL.
 - **Join a session** — enter the code (or open the shared link) to follow the
   session live. Guests are strictly read-only and see the host's changes
   within a few seconds.
@@ -127,6 +131,10 @@ Notes:
    app projects how many rounds remain until everyone is perfectly level.
 4. **Late arrivals welcome.** Add a player mid-session and they jump to the
    front of the line until they catch up.
+5. **Manual rounds.** Instead of auto-generating, the host can choose the
+   players and partners for each court. Duplicate picks are blocked, anyone
+   not selected sits the round, and the chosen lineup is saved like any other
+   round. The next round can still be generated automatically.
 
 Win/loss records count every player on the team. Win% only counts games with a
 recorded result; games played includes a round currently in play.
@@ -140,32 +148,41 @@ Deleting that file starts everything fresh. In the UI:
 - **Clear lineup** (lobby only) removes all players.
 - **Undo round** is available while a round has no recorded results.
 
-Only one shared session exists at a time, which suits a single game night. If
-you need multiple concurrent rooms or user accounts, that would require adding
-a session/room model and auth.
+Each session code is stored independently, so several groups can use the same
+server at once. There is no account system: anyone with a session code can
+follow it read-only, and only the device holding the host's secret creator key
+can make changes.
 
 ## API
 
-| Method | Path               | Purpose                              |
-| ------ | ------------------ | ------------------------------------ |
-| GET    | `/api/state`       | Full app state + computed standings  |
-| POST   | `/api/players`     | Add a player (`{ name }`)            |
-| DELETE | `/api/players/:id` | Remove a player (lobby only)         |
-| POST   | `/api/start`       | Start a 2v2 session                  |
-| POST   | `/api/rounds`      | Generate the next round              |
-| DELETE | `/api/rounds/last` | Undo the latest unfinished round     |
-| PATCH  | `/api/games/:id`   | Set/clear a result (`{ winner }`)    |
-| POST   | `/api/reset`       | End session (`{ clearPlayers? }`)    |
+Writes require the host's `X-Session-Key` header; without it they return `403`.
+
+| Method | Path                                        | Purpose                                        |
+| ------ | ------------------------------------------- | ---------------------------------------------- |
+| GET    | `/api/health`                               | Health check                                   |
+| POST   | `/api/sessions`                             | Create a session (returns `creatorKey`)        |
+| GET    | `/api/sessions/:id`                         | Session view + `lastResult`                    |
+| POST   | `/api/sessions/:id/players`                 | Add a player (`{ name }`)                      |
+| DELETE | `/api/sessions/:id/players/:playerId`       | Remove a player (lobby only)                   |
+| POST   | `/api/sessions/:id/start`                   | Start a 2v2 session                            |
+| POST   | `/api/sessions/:id/rounds`                  | Generate the next round                        |
+| POST   | `/api/sessions/:id/rounds/manual`           | Build a round from chosen teams (`{ games }`)  |
+| DELETE | `/api/sessions/:id/rounds/last`             | Undo the latest unfinished round               |
+| PATCH  | `/api/sessions/:id/games/:gameId`           | Set/clear a result (`{ winner }`)              |
+| PATCH  | `/api/sessions/:id/settings`                | Set the court limit (`{ courtLimit }`)         |
+| POST   | `/api/sessions/:id/reset`                   | End the session (`{ clearPlayers? }`)          |
+| GET    | `/api/legacy-status`                        | Whether old single-session data can be migrated |
+| POST   | `/api/legacy-migrate`                       | Migrate old data into a new session            |
 
 ## Project layout
 
 ```
 server/
   index.js        Express routes + JSON persistence
-  matchmaker.js   Rotation, team balancing, fairness projection
+  matchmaker.js   Rotation, team balancing, fairness projection, manual rounds
 src/
   App.jsx         Session lifecycle, global actions, online status
-  components/     Header, Lobby, Session, GameCard, Standings, History
+  components/     Header, Lobby, Session, ManualRoundDialog, GameCard, ...
   api.js          Fetch wrapper
 public/           PWA icons and favicon assets
 vite.config.js    React, Tailwind, and vite-plugin-pwa setup

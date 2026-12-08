@@ -4,6 +4,7 @@ import {
   Loader2,
   Play,
   Scale,
+  SlidersHorizontal,
   Undo2,
   UserMinus,
   Users,
@@ -100,6 +101,7 @@ function RoundSection({
   busy,
   readOnly,
   onGenerate,
+  onManual,
   onUndo,
   onSetWinner,
 }) {
@@ -140,6 +142,22 @@ function RoundSection({
             >
               <Undo2 size={13} aria-hidden="true" />
               Undo round
+            </button>
+          )}
+          {!readOnly && (
+            <button
+              type="button"
+              onClick={onManual}
+              disabled={busy || !state.canGenerateRound}
+              className="btn-ghost shrink-0 px-3 py-2 text-xs"
+              title={
+                !state.canGenerateRound
+                  ? 'Record every result before building the next round'
+                  : 'Choose who plays and their partners'
+              }
+            >
+              <SlidersHorizontal size={13} aria-hidden="true" />
+              Build manually
             </button>
           )}
           <button
@@ -233,6 +251,7 @@ export default function Session({
   busy,
   readOnly,
   onGenerate,
+  onManual,
   onUndo,
   onSetWinner,
   onAddPlayer,
@@ -291,6 +310,7 @@ export default function Session({
           busy={busy}
           readOnly={readOnly}
           onGenerate={onGenerate}
+          onManual={onManual}
           onUndo={onUndo}
           onSetWinner={onSetWinner}
         />
