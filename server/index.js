@@ -614,12 +614,30 @@ app.post(
             losses: player.losses,
             winRate: player.winRate,
           }));
+        const nameById = new Map(
+          view.players.map((player) => [player.id, player.name]),
+        );
+        const history = state.rounds.map((round, roundIndex) => ({
+          number: round.number ?? roundIndex + 1,
+          games: (round.games ?? []).map((game, gameIndex) => ({
+            court: gameIndex + 1,
+            teamA: (game.teamA ?? []).map(
+              (id) => nameById.get(id) ?? 'Unknown',
+            ),
+            teamB: (game.teamB ?? []).map(
+              (id) => nameById.get(id) ?? 'Unknown',
+            ),
+            winner:
+              game.winner === 'A' || game.winner === 'B' ? game.winner : null,
+          })),
+        }));
         req.sessionRecord.lastResult = {
           endedAt: new Date().toISOString(),
           rounds: state.rounds.length,
           totalGames: view.totalGames,
           maxWins: Math.max(...standings.map((player) => player.wins)),
           standings,
+          history,
         };
       } else {
         req.sessionRecord.lastResult = null;

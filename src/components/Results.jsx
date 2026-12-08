@@ -1,4 +1,4 @@
-import { ArrowRight, Crown, Trophy } from 'lucide-react';
+import { ArrowRight, Crown, Swords, Trophy } from 'lucide-react';
 import { initials } from '../lib/format.js';
 
 /**
@@ -7,13 +7,46 @@ import { initials } from '../lib/format.js';
  * wins; ties are co-champions.
  */
 export default function Results({ lastResult, onBack }) {
-  const { standings, maxWins, totalGames, rounds } = lastResult;
+  const { standings, maxWins, totalGames, rounds, history } = lastResult;
   const hasDecided = standings.some(
     (player) => player.wins + player.losses > 0,
   );
   const champions = hasDecided
     ? standings.filter((player) => player.wins === maxWins)
     : [];
+
+  // Every game the champion played, in chronological order, with the result
+  // from their point of view.
+  const gamesOf = (champion) => {
+    const entries = [];
+    for (const round of history ?? []) {
+      for (const game of round.games ?? []) {
+        let teammates;
+        let opponents;
+        let won = null;
+        if (game.teamA.includes(champion.name)) {
+          teammates = game.teamA.filter((name) => name !== champion.name);
+          opponents = game.teamB;
+          if (game.winner) won = game.winner === 'A';
+        } else if (game.teamB.includes(champion.name)) {
+          teammates = game.teamB.filter((name) => name !== champion.name);
+          opponents = game.teamA;
+          if (game.winner) won = game.winner === 'B';
+        } else {
+          continue;
+        }
+        entries.push({
+          key: `${round.number}-${game.court}`,
+          round: round.number,
+          court: game.court,
+          teammates: teammates.join(' + ') || '—',
+          opponents: opponents.join(' + '),
+          won,
+        });
+      }
+    }
+    return entries;
+  };
 
   return (
     <main className="mx-auto w-full max-w-6xl px-4 pb-24 pt-6 sm:px-6 sm:pt-10">
@@ -33,44 +66,96 @@ export default function Results({ lastResult, onBack }) {
       </section>
 
       <div className="grid items-start gap-6 lg:grid-cols-[360px_1fr]">
-        <section className="panel overflow-hidden">
-          <div className="flex items-center justify-between gap-3 border-b border-line-faint px-4 py-4 sm:px-5">
-            <h2 className="flex items-center gap-2 font-display text-lg font-semibold">
-              <Crown size={16} className="text-accent" aria-hidden="true" />
-              {champions.length > 1 ? 'Co-champions' : 'Top player'}
-            </h2>
-            {hasDecided && <span className="badge-lime">By wins</span>}
-          </div>
-          {hasDecided ? (
-            <div className="space-y-2 p-4 sm:p-5">
-              {champions.map((player) => (
-                <div
-                  key={player.id}
-                  className="flex items-center gap-3 rounded-xl border border-accent-soft bg-accent-wash-soft px-4 py-3"
-                >
-                  <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full border border-accent-soft bg-accent-wash text-[11px] font-semibold uppercase text-accent-strong">
-                    {initials(player.name)}
-                  </span>
-                  <div className="min-w-0">
-                    <p className="truncate font-display text-base font-semibold text-strong">
-                      {player.name}
-                    </p>
-                    <p className="mt-0.5 text-[11px] leading-relaxed text-muted">
-                      {player.wins} {player.wins === 1 ? 'win' : 'wins'} ·{' '}
-                      {player.games} {player.games === 1 ? 'game' : 'games'} ·{' '}
-                      {Math.round(player.winRate * 100)}% win rate
-                    </p>
+        <div className="space-y-6">
+          <section className="panel overflow-hidden">
+            <div className="flex items-center justify-between gap-3 border-b border-line-faint px-4 py-4 sm:px-5">
+              <h2 className="flex items-center gap-2 font-display text-lg font-semibold">
+                <Crown size={16} className="text-accent" aria-hidden="true" />
+                {champions.length > 1 ? 'Co-champions' : 'Top player'}
+              </h2>
+              {hasDecided && <span className="badge-lime">By wins</span>}
+            </div>
+            {hasDecided ? (
+              <div className="space-y-2 p-4 sm:p-5">
+                {champions.map((player) => (
+                  <div
+                    key={player.id}
+                    className="flex items-center gap-3 rounded-xl border border-accent-soft bg-accent-wash-soft px-4 py-3"
+                  >
+                    <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full border border-accent-soft bg-accent-wash text-[11px] font-semibold uppercase text-accent-strong">
+                      {initials(player.name)}
+                    </span>
+                    <div className="min-w-0">
+                      <p className="truncate font-display text-base font-semibold text-strong">
+                        {player.name}
+                      </p>
+                      <p className="mt-0.5 text-[11px] leading-relaxed text-muted">
+                        {player.wins} {player.wins === 1 ? 'win' : 'wins'} ·{' '}
+                        {player.games} {player.games === 1 ? 'game' : 'games'}{' '}
+                        · {Math.round(player.winRate * 100)}% win rate
+                      </p>
+                    </div>
                   </div>
+                ))}
+              </div>
+            ) : (
+              <p className="p-4 text-[13px] leading-relaxed text-muted sm:p-5">
+                No results were recorded this session — every game was left
+                undecided.
+              </p>
+            )}
+          </section>
+
+          {hasDecided && (
+            <section className="panel overflow-hidden">
+              <div className="border-b border-line-faint px-4 py-4 sm:px-5">
+                <h2 className="flex items-center gap-2 font-display text-lg font-semibold">
+                  <Swords size={15} className="text-faint" aria-hidden="true" />
+                  Game history
+                </h2>
+                <p className="mt-0.5 text-[11px] text-faint">
+                  Every game of the top player
+                </p>
+              </div>
+
+              {champions.map((champion) => (
+                <div key={champion.id}>
+                  {champions.length > 1 && (
+                    <p className="border-b border-line-soft bg-surface-0 px-4 py-1.5 text-[10px] font-semibold uppercase tracking-[0.16em] text-faint sm:px-5">
+                      {champion.name}
+                    </p>
+                  )}
+                  <ul className="divide-y divide-line-soft">
+                    {gamesOf(champion).map((entry) => (
+                      <li
+                        key={entry.key}
+                        className="flex items-center justify-between gap-3 px-4 py-2.5 sm:px-5"
+                      >
+                        <div className="min-w-0">
+                          <p className="text-[13px] font-medium text-strong">
+                            Round {entry.round} · Court {entry.court}
+                          </p>
+                          <p className="mt-0.5 truncate text-[11px] leading-relaxed text-muted">
+                            with {entry.teammates} vs {entry.opponents}
+                          </p>
+                        </div>
+                        {entry.won === null ? (
+                          <span className="badge">No result</span>
+                        ) : (
+                          <span
+                            className={entry.won ? 'badge-lime' : 'badge'}
+                          >
+                            {entry.won ? 'Win' : 'Loss'}
+                          </span>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
                 </div>
               ))}
-            </div>
-          ) : (
-            <p className="p-4 text-[13px] leading-relaxed text-muted sm:p-5">
-              No results were recorded this session — every game was left
-              undecided.
-            </p>
+            </section>
           )}
-        </section>
+        </div>
 
         <section className="panel overflow-hidden">
           <div className="border-b border-line-faint px-4 py-4 sm:px-5">
