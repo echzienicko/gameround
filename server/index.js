@@ -131,6 +131,12 @@ function parseSessionRecord(raw) {
     creatorKey: raw.creatorKey,
     createdAt: raw.createdAt ?? null,
     state: normalize(raw.state),
+    lastResult:
+      raw.lastResult &&
+      typeof raw.lastResult === 'object' &&
+      Array.isArray(raw.lastResult.standings)
+        ? raw.lastResult
+        : null,
   };
 }
 
@@ -245,9 +251,12 @@ const app = express();
 app.use(express.json({ limit: '100kb' }));
 
 const sendState = (res, status, record) =>
-  res
-    .status(status)
-    .json({ id: record.id, role: 'host', state: buildView(record.state) });
+  res.status(status).json({
+    id: record.id,
+    role: 'host',
+    state: buildView(record.state),
+    lastResult: record.lastResult ?? null,
+  });
 
 async function sessionGuard(req, res, next) {
   try {
@@ -311,6 +320,7 @@ app.post('/api/legacy-migrate', async (req, res, next) => {
       role: 'host',
       creatorKey: record.creatorKey,
       state: buildView(record.state),
+      lastResult: null,
     });
   } catch (error) {
     return next(error);
@@ -325,6 +335,7 @@ app.post('/api/sessions', async (req, res, next) => {
       role: 'host',
       creatorKey: record.creatorKey,
       state: buildView(record.state),
+      lastResult: null,
     });
   } catch (error) {
     return next(error);
@@ -339,6 +350,7 @@ app.get('/api/sessions/:id', sessionGuard, (req, res) => {
     id: record.id,
     role: isHost ? 'host' : 'guest',
     state: buildView(record.state),
+    lastResult: record.lastResult ?? null,
   });
 });
 
@@ -434,6 +446,7 @@ app.post(
       state.playersPerGame = PLAYERS_PER_GAME;
       state.started = true;
       state.rounds = [];
+      req.sessionRecord.lastResult = null;
       await persistSession(req.sessionRecord);
       return sendState(res, 200, req.sessionRecord);
     } catch (error) {
@@ -580,6 +593,38 @@ app.post(
   async (req, res, next) => {
     try {
       const { state } = req.sessionRecord;
+
+      // Capture the final standings before clearing the rounds, so the
+      // results screen can show the previous game session.
+      const view = buildView(state);
+      if (view.totalGames > 0) {
+        const standings = [...view.players]
+          .sort(
+            (a, b) =>
+              b.wins - a.wins ||
+              (b.winRate ?? -1) - (a.winRate ?? -1) ||
+              a.games - b.games ||
+              a.name.localeCompare(b.name),
+          )
+          .map((player) => ({
+            id: player.id,
+            name: player.name,
+            games: player.games,
+            wins: player.wins,
+            losses: player.losses,
+            winRate: player.winRate,
+          }));
+        req.sessionRecord.lastResult = {
+          endedAt: new Date().toISOString(),
+          rounds: state.rounds.length,
+          totalGames: view.totalGames,
+          maxWins: Math.max(...standings.map((player) => player.wins)),
+          standings,
+        };
+      } else {
+        req.sessionRecord.lastResult = null;
+      }
+
       state.rounds = [];
       state.started = false;
       if (req.body?.clearPlayers === true) {

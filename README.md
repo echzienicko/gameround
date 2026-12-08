@@ -28,6 +28,11 @@ Sessions are stored server-side — in a JSON file by default, or in Upstash
 Redis when configured (see below). Session codes are intentionally
 unguessable: the 8-character code plus the 256-bit host key.
 
+When the host ends a session, the final standings are saved and shown on a
+**results screen** for everyone in the session — ranked by wins, with the top
+player (or co-champions on a tie) highlighted. The results stay visible until
+the host starts the next session.
+
 ## Run it
 
 ```bash

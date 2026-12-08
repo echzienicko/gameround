@@ -12,6 +12,7 @@ import {
 import Header from './Header.jsx';
 import Lobby from './Lobby.jsx';
 import Session from './Session.jsx';
+import Results from './Results.jsx';
 import ConfirmDialog from './ConfirmDialog.jsx';
 import InstallButton from './InstallButton.jsx';
 import { api } from '../api.js';
@@ -24,9 +25,15 @@ export default function SessionView({ sessionId }) {
   const [notFound, setNotFound] = useState(false);
   const [dialog, setDialog] = useState(null);
   const [online, setOnline] = useState(() => navigator.onLine);
+  const [resultsDismissed, setResultsDismissed] = useState(false);
   const busyRef = useRef(false);
 
   const readOnly = data?.role === 'guest';
+
+  // Each finished session gets a fresh results screen.
+  useEffect(() => {
+    setResultsDismissed(false);
+  }, [data?.lastResult?.endedAt]);
 
   const load = useCallback(
     async ({ silent = false } = {}) => {
@@ -270,6 +277,11 @@ export default function SessionView({ sessionId }) {
             onAddPlayer={handleAddPlayer}
             onCourtLimitChange={handleCourtLimit}
           />
+        ) : data.lastResult && !resultsDismissed ? (
+          <Results
+            lastResult={data.lastResult}
+            onBack={() => setResultsDismissed(true)}
+          />
         ) : (
           <Lobby
             state={state}
@@ -327,7 +339,7 @@ export default function SessionView({ sessionId }) {
           title={dialog === 'end' ? 'End this session?' : 'Clear the lineup?'}
           description={
             dialog === 'end'
-              ? 'All rounds and results from this session will be cleared. Your player lineup stays, so you can start another session right away.'
+              ? 'The session ends and the final standings are saved to the results screen. Your player lineup stays, so you can start another session right away.'
               : 'This removes every player from the lineup. This cannot be undone.'
           }
           confirmLabel={dialog === 'end' ? 'End session' : 'Clear lineup'}
