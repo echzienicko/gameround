@@ -52,9 +52,9 @@ export function computeStats(players, rounds) {
 
 /**
  * Like computeStats, but assumes every undecided game finishes (each of its
- * players gains one game). Used to predict the next round's rotation while
- * the current round is still in play — the next round can't be generated
- * until those games are decided anyway.
+ * players gains one game). Used to order the waiting players while other
+ * courts are still mid-game, so a court that finishes early rotates to the
+ * players with the fewest projected games.
  */
 function projectedStats(players, rounds) {
   const stats = computeStats(players, rounds);
@@ -71,16 +71,47 @@ function projectedStats(players, rounds) {
 }
 
 /**
- * Deterministic rotation order for the upcoming round: fewest projected
- * games first, ties broken by rotating each tied group by the upcoming
- * round number so tied players take turns sitting out. Exposed in the view
- * as `queue`, so the waiting list always matches the round the matchmaker
- * will actually build.
+ * Players currently on court: everyone in a game whose result is not recorded
+ * yet. With staggered courts, different courts can be at different games at
+ * the same time, so this spans all rounds, not just the latest one.
  */
-function rotationOrder(players, rounds) {
+export function activePlayerIds(rounds) {
+  const ids = new Set();
+  for (const round of rounds) {
+    for (const game of round.games ?? []) {
+      if (game.winner === 'A' || game.winner === 'B') continue;
+      for (const id of game.teamA ?? []) ids.add(id);
+      for (const id of game.teamB ?? []) ids.add(id);
+    }
+  }
+  return ids;
+}
+
+/** Courts that currently have an undecided game (and so cannot start one). */
+export function activeCourtNumbers(rounds) {
+  const courts = new Set();
+  for (const round of rounds) {
+    (round.games ?? []).forEach((game, index) => {
+      if (game.winner !== 'A' && game.winner !== 'B') {
+        courts.add(game.court ?? index + 1);
+      }
+    });
+  }
+  return courts;
+}
+
+/**
+ * Deterministic rotation order for the upcoming games: fewest projected
+ * games first, ties broken by rotating each tied group so tied players take
+ * turns. `exclude` removes players who are currently on court. Exposed in the
+ * view as `queue`, so the waiting list always matches the players the
+ * matchmaker will actually pick next.
+ */
+function rotationOrder(players, rounds, exclude = new Set()) {
   const stats = projectedStats(players, rounds);
   const buckets = new Map();
   for (const player of players) {
+    if (exclude.has(player.id)) continue;
     const games = stats.get(player.id)?.games ?? 0;
     if (!buckets.has(games)) buckets.set(games, []);
     buckets.get(games).push(player);
@@ -218,35 +249,56 @@ function splitTeams(ids, stats, history) {
 }
 
 /**
- * Build the next round. Selection follows rotationOrder — fewest projected
- * games first with tied players rotated round by round — so the waiting list
- * shown in the UI is exactly the lineup that gets built. Sides are then
- * split within each court by win/loss balance and pairing history.
+ * Build games for free courts. With no `onlyCourts`, every open court that
+ * has enough waiting players is filled in one go; with `onlyCourts`, just
+ * those courts get a game (this is how one finishing court rotates on its own
+ * while the other courts keep playing). Selection follows rotationOrder over
+ * players not currently on court, so the waiting list matches the lineup.
  */
-export function createRound(state) {
+export function createRound(state, onlyCourts = null) {
   const perGame = state.playersPerGame;
-  const gamesCount = effectiveCourts(
+  const totalCourts = effectiveCourts(
     state.players,
     perGame,
     state.courtLimit,
   );
+  const activeCourts = activeCourtNumbers(state.rounds);
+  const onCourt = activePlayerIds(state.rounds);
+
+  const freeCourts = [];
+  for (let court = 1; court <= totalCourts; court += 1) {
+    if (!activeCourts.has(court)) freeCourts.push(court);
+  }
+  const targets = Array.isArray(onlyCourts)
+    ? freeCourts.filter((court) => onlyCourts.includes(court))
+    : freeCourts;
+
+  const ordered = rotationOrder(state.players, state.rounds, onCourt);
+  const gamesCount = Math.min(
+    targets.length,
+    Math.floor(ordered.length / perGame),
+  );
+  if (gamesCount <= 0) return null;
+
   const stats = computeStats(state.players, state.rounds);
   const history = buildPairHistory(state.rounds);
 
-  const ordered = rotationOrder(state.players, state.rounds);
-
-  const slots = gamesCount * perGame;
-  const playing = ordered.slice(0, slots);
-  const sittingOut = ordered.slice(slots).map((player) => player.id);
-
   const games = [];
   for (let i = 0; i < gamesCount; i += 1) {
-    const ids = playing
+    const court = targets[i];
+    const ids = ordered
       .slice(i * perGame, (i + 1) * perGame)
       .map((player) => player.id);
     const { teamA, teamB } = splitTeams(ids, stats, history);
-    games.push({ id: randomUUID(), teamA, teamB, winner: null });
+    games.push({ id: randomUUID(), court, teamA, teamB, winner: null });
   }
+
+  const picked = new Set(
+    games.flatMap((game) => [...game.teamA, ...game.teamB]),
+  );
+  const sittingOut = ordered
+    .filter((player) => !picked.has(player.id))
+    .map((player) => player.id);
 
   return {
     id: randomUUID(),
@@ -258,15 +310,19 @@ export function createRound(state) {
 }
 
 /**
- * Build a round from a host-chosen lineup. Each game is `{ teamA, teamB }`
- * with `playersPerGame / 2` player IDs per team. A player may appear at most
- * once per round; anyone left out sits the round. Returns `{ error }` for an
- * invalid lineup, otherwise `{ round }`.
+ * Build a round from a host-chosen lineup. Each game is
+ * `{ court, teamA, teamB }` with `playersPerGame / 2` player IDs per team. A
+ * player may appear at most once per round, players currently on court cannot
+ * be picked, and each court can only be used once. Anyone left out sits the
+ * round. Returns `{ error }` for an invalid lineup, otherwise `{ round }`.
  */
 export function buildManualRound(state, games) {
   const perTeam = state.playersPerGame / 2;
   const known = new Set(state.players.map((player) => player.id));
+  const onCourt = activePlayerIds(state.rounds);
+  const activeCourts = activeCourtNumbers(state.rounds);
   const used = new Set();
+  const usedCourts = new Set();
   const built = [];
 
   if (!Array.isArray(games) || games.length === 0) {
@@ -274,28 +330,43 @@ export function buildManualRound(state, games) {
   }
 
   for (const [index, game] of games.entries()) {
+    const court = Number(game?.court);
     const teamA = Array.isArray(game?.teamA) ? game.teamA : [];
     const teamB = Array.isArray(game?.teamB) ? game.teamB : [];
     const ids = [...teamA, ...teamB];
 
+    if (!Number.isInteger(court) || court < 1) {
+      return { error: 'Every game needs a valid court.' };
+    }
+    if (activeCourts.has(court)) {
+      return { error: `Court ${court} still has a game in play.` };
+    }
+    if (usedCourts.has(court)) {
+      return { error: `Court ${court} is listed twice.` };
+    }
     if (teamA.length !== perTeam || teamB.length !== perTeam) {
       return {
-        error: `Court ${index + 1} needs ${perTeam} players per team.`,
+        error: `Court ${court} needs ${perTeam} players per team.`,
       };
     }
     if (ids.some((id) => typeof id !== 'string' || !known.has(id))) {
-      return { error: `Court ${index + 1} has an unknown player.` };
+      return { error: `Court ${court} has an unknown player.` };
     }
     if (new Set(ids).size !== ids.length) {
-      return { error: `Court ${index + 1} lists the same player twice.` };
+      return { error: `Court ${court} lists the same player twice.` };
     }
     if (ids.some((id) => used.has(id))) {
       return { error: 'A player can only play on one court per round.' };
     }
+    if (ids.some((id) => onCourt.has(id))) {
+      return { error: 'A player on court cannot be picked again.' };
+    }
 
+    usedCourts.add(court);
     ids.forEach((id) => used.add(id));
     built.push({
       id: randomUUID(),
+      court,
       teamA: [...teamA],
       teamB: [...teamB],
       winner: null,
@@ -308,7 +379,7 @@ export function buildManualRound(state, games) {
       number: state.rounds.length + 1,
       games: built,
       sittingOut: state.players
-        .filter((player) => !used.has(player.id))
+        .filter((player) => !used.has(player.id) && !onCourt.has(player.id))
         .map((player) => player.id),
       createdAt: new Date().toISOString(),
       manual: true,
@@ -365,8 +436,9 @@ export function buildView(state) {
     number: round.number,
     createdAt: round.createdAt,
     sittingOut: round.sittingOut ?? [],
-    games: (round.games ?? []).map((game) => ({
+    games: (round.games ?? []).map((game, index) => ({
       id: game.id,
+      court: game.court ?? index + 1,
       teamA: game.teamA ?? [],
       teamB: game.teamB ?? [],
       winner: game.winner === 'A' || game.winner === 'B' ? game.winner : null,
@@ -378,6 +450,58 @@ export function buildView(state) {
       ),
   }));
 
+  // Courts rotate independently. A game whose winner is still unrecorded is
+  // "in play" and keeps its four players occupied; a decided game frees the
+  // court for the next four waiting players, even if other courts are still
+  // mid-game.
+  const latestByCourt = new Map();
+  const history = [];
+  for (const round of rounds) {
+    for (const game of round.games) {
+      latestByCourt.set(game.court, game);
+      if (game.winner !== null) {
+        history.push({ ...game, round: round.number });
+      }
+    }
+  }
+
+  const playingIds = new Set();
+  const activeCourts = new Set();
+  for (const round of rounds) {
+    for (const game of round.games) {
+      if (game.winner !== null) continue;
+      activeCourts.add(game.court);
+      for (const id of [...game.teamA, ...game.teamB]) playingIds.add(id);
+    }
+  }
+
+  const ordered = rotationOrder(state.players, state.rounds, playingIds);
+  const queue = ordered.map((player) => player.id);
+
+  const courtNumbers = new Set();
+  for (let court = 1; court <= courts; court += 1) courtNumbers.add(court);
+  for (const court of activeCourts) courtNumbers.add(court);
+  const displayCourts = [...courtNumbers].sort((a, b) => a - b);
+
+  const courtsState = displayCourts.map((court) => {
+    const game = latestByCourt.get(court) ?? null;
+    const inPlay = Boolean(game && game.winner === null);
+    return {
+      court,
+      game,
+      inPlay,
+      canStart:
+        !inPlay &&
+        court <= courts &&
+        state.started &&
+        queue.length >= state.playersPerGame,
+      missing: Math.max(0, state.playersPerGame - queue.length),
+    };
+  });
+
+  const freeCourts = courtsState.filter(
+    (entry) => !entry.inPlay && entry.court <= courts,
+  ).length;
   const lastRound = rounds.at(-1) ?? null;
   const minGames = players.length
     ? Math.min(...players.map((player) => player.games))
@@ -386,11 +510,7 @@ export function buildView(state) {
     ? Math.max(...players.map((player) => player.games))
     : 0;
   const totalGames = rounds.reduce((sum, round) => sum + round.games.length, 0);
-  const completedGames = rounds.reduce(
-    (sum, round) =>
-      sum + round.games.filter((game) => game.winner !== null).length,
-    0,
-  );
+  const completedGames = history.length;
   const roundsUntilBalanced = roundsUntilLevel(
     state.players,
     stats,
@@ -405,9 +525,11 @@ export function buildView(state) {
     courts,
     players,
     rounds,
-    queue: rotationOrder(state.players, state.rounds).map(
-      (player) => player.id,
-    ),
+    history,
+    courtsState,
+    playingIds: [...playingIds],
+    queue,
+    freeCourts,
     minGames,
     maxGames,
     totalGames,
@@ -419,7 +541,8 @@ export function buildView(state) {
     canGenerateRound:
       state.started &&
       players.length >= state.playersPerGame &&
-      (!lastRound || lastRound.completed),
+      freeCourts > 0 &&
+      queue.length >= state.playersPerGame,
     canUndoRound:
       Boolean(lastRound) && lastRound.games.every((game) => !game.winner),
   };

@@ -6,7 +6,6 @@ import {
   Scale,
   SlidersHorizontal,
   Undo2,
-  UserMinus,
   Users,
 } from 'lucide-react';
 import GameCard from './GameCard.jsx';
@@ -53,7 +52,7 @@ function FairnessCard({ state }) {
 
       {state.rounds.length === 0 ? (
         <p className="mt-3 text-[13px] leading-relaxed text-muted">
-          Everyone starts level at 0 games. Generate the first round and the
+          Everyone starts level at 0 games. Start the first games and the
           rotation takes over from there.
         </p>
       ) : state.balanced ? (
@@ -62,7 +61,7 @@ function FairnessCard({ state }) {
           <span className="font-semibold text-accent-soft">
             {state.minGames} {state.minGames === 1 ? 'game' : 'games'}
           </span>{' '}
-          — that&apos;s a full rotation. Starting another round is always
+          — that&apos;s a full rotation. Starting another game is always
           optional.
         </p>
       ) : (
@@ -80,8 +79,8 @@ function FairnessCard({ state }) {
           {state.roundsUntilBalanced !== null && (
             <p className="mt-2 text-[11px] leading-relaxed text-faint">
               {state.roundsUntilBalanced === 1
-                ? 'The next round levels everyone up.'
-                : `Everyone is level in ${state.roundsUntilBalanced} more rounds.`}
+                ? 'The next games level everyone up.'
+                : `Everyone is level in ${state.roundsUntilBalanced} more games.`}
             </p>
           )}
         </>
@@ -96,40 +95,81 @@ function FairnessCard({ state }) {
   );
 }
 
-function RoundSection({
+function EmptyCourt({ court, canStart, missing, busy, readOnly, onStart }) {
+  return (
+    <article className="rounded-xl border border-dashed border-line bg-surface-0 p-3.5 sm:p-4">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-[10px] font-semibold uppercase tracking-[0.2em] text-faint">
+          Court {court}
+        </span>
+        <span className="text-[10px] text-ghost">
+          {canStart ? 'Open' : 'Waiting'}
+        </span>
+      </div>
+
+      <div className="mt-3 grid place-items-center rounded-lg border border-line-soft bg-surface-1 px-4 py-7 text-center">
+        <span className="grid h-9 w-9 place-items-center rounded-xl border border-accent-soft bg-accent-wash-soft text-accent">
+          <Play size={16} aria-hidden="true" />
+        </span>
+        <p className="mt-2.5 text-[13px] font-medium text-body">
+          Court is open
+        </p>
+        <p className="mt-1 max-w-[15rem] text-[11px] leading-relaxed text-faint">
+          {canStart
+            ? 'Start the next four from the waiting list.'
+            : `Needs ${missing} more waiting ${
+                missing === 1 ? 'player' : 'players'
+              }.`}
+        </p>
+        {!readOnly && canStart && (
+          <button
+            type="button"
+            onClick={onStart}
+            disabled={busy}
+            className="btn-primary mt-3 px-3 py-2 text-xs"
+          >
+            <Play size={13} aria-hidden="true" />
+            Start game
+          </button>
+        )}
+      </div>
+    </article>
+  );
+}
+
+function CourtsSection({
   state,
   busy,
   readOnly,
   onGenerate,
+  onStartCourt,
   onManual,
   onUndo,
   onSetWinner,
 }) {
-  const { rounds, players, playersPerGame } = state;
-  const lastRound = rounds.at(-1) ?? null;
-  const playerById = new Map(players.map((player) => [player.id, player]));
-  const nextNumber = rounds.length + 1;
-  const sittingOutNames = (lastRound?.sittingOut ?? [])
-    .map((id) => playerById.get(id)?.name)
-    .filter(Boolean);
-  const pendingResults =
-    lastRound?.games.filter((game) => game.winner === null).length ?? 0;
-
-  const title = !lastRound
-    ? 'Ready for the first round'
-    : lastRound.completed
-      ? 'Round complete'
-      : 'On the court';
+  const playerById = new Map(
+    state.players.map((player) => [player.id, player]),
+  );
+  const inPlay = state.courtsState.filter((entry) => entry.inPlay).length;
+  const total = state.courtsState.length;
+  const firstStart = state.rounds.length === 0;
 
   return (
     <section className="panel overflow-hidden">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line-faint px-4 py-4 sm:px-5">
         <div>
           <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-accent">
-            {lastRound ? `Round ${lastRound.number}` : 'Round 1'} ·{' '}
-            {playersPerGame / 2}v{playersPerGame / 2} · mixed teams
+            2v2 · courts rotate independently
           </p>
-          <h2 className="mt-1 font-display text-xl font-semibold">{title}</h2>
+          <h2 className="mt-1 font-display text-xl font-semibold">
+            {inPlay > 0
+              ? `${inPlay} of ${total} ${
+                  total === 1 ? 'court' : 'courts'
+                } in play`
+              : firstStart
+                ? 'Ready for the first games'
+                : 'All courts are open'}
+          </h2>
         </div>
 
         <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
@@ -141,7 +181,7 @@ function RoundSection({
               className="btn-ghost shrink-0 px-3 py-2 text-xs"
             >
               <Undo2 size={13} aria-hidden="true" />
-              Undo round
+              Undo last start
             </button>
           )}
           {!readOnly && (
@@ -152,7 +192,7 @@ function RoundSection({
               className="btn-ghost shrink-0 px-3 py-2 text-xs"
               title={
                 !state.canGenerateRound
-                  ? 'Record every result before building the next round'
+                  ? 'An open court needs four waiting players'
                   : 'Choose who plays and their partners'
               }
             >
@@ -167,10 +207,10 @@ function RoundSection({
             className="btn-primary flex-1 sm:flex-none"
             title={
               readOnly
-                ? 'Only the host can generate rounds'
+                ? 'Only the host can start games'
                 : !state.canGenerateRound
-                  ? 'Record every result before generating the next round'
-                  : undefined
+                  ? 'An open court needs four waiting players'
+                  : 'Fill every open court that has enough waiting players'
             }
           >
             {busy ? (
@@ -178,69 +218,49 @@ function RoundSection({
             ) : (
               <Play size={15} aria-hidden="true" />
             )}
-            {lastRound ? `Generate round ${nextNumber}` : 'Generate round 1'}
+            {firstStart ? 'Start round 1' : 'Fill open courts'}
           </button>
         </div>
       </div>
 
-      {!lastRound ? (
-        <div className="p-4 sm:p-5">
-          <div className="grid place-items-center rounded-xl border border-dashed border-line bg-surface-0 px-5 py-10 text-center sm:px-6 sm:py-14">
-            <span className="grid h-12 w-12 place-items-center rounded-2xl border border-accent-soft bg-accent-wash-soft text-accent">
-              <Play size={21} aria-hidden="true" />
-            </span>
-            <p className="mt-4 font-display text-base font-semibold text-body">
-              Courts are open
-            </p>
-            <p className="mt-1.5 max-w-sm text-xs leading-relaxed text-faint">
-              Generate round 1 and the rotation fills every court with the
-              players who need games most. Results update the standings and
-              decide the next lineups.
-            </p>
-          </div>
-        </div>
-      ) : (
-        <>
-          {pendingResults > 0 && (
-            <div className="border-b border-line-soft bg-warning-wash-soft px-4 py-2.5 text-[11px] text-warning sm:px-5">
-              {pendingResults}{' '}
-              {pendingResults === 1 ? 'result' : 'results'} left to record
-              before the next round unlocks.
-            </div>
-          )}
-
-          <div className="grid gap-3 p-4 sm:p-5 md:grid-cols-2">
-            {lastRound.games.map((game, index) => (
+      <div className="grid gap-3 p-4 sm:p-5 md:grid-cols-2">
+        {state.courtsState.map((entry) => {
+          if (entry.game) {
+            return (
               <GameCard
-                key={game.id}
-                game={game}
-                index={index}
+                key={`${entry.court}-${entry.game.id}`}
+                game={entry.game}
+                court={entry.court}
                 playerById={playerById}
                 busy={busy}
                 readOnly={readOnly}
                 onSetWinner={onSetWinner}
+                onNext={
+                  readOnly ? undefined : () => onStartCourt(entry.court)
+                }
+                canNext={entry.canStart}
               />
-            ))}
-          </div>
+            );
+          }
+          return (
+            <EmptyCourt
+              key={entry.court}
+              court={entry.court}
+              canStart={entry.canStart}
+              missing={entry.missing}
+              busy={busy}
+              readOnly={readOnly}
+              onStart={() => onStartCourt(entry.court)}
+            />
+          );
+        })}
+      </div>
 
-          {sittingOutNames.length > 0 && (
-            <div className="mx-4 mb-4 flex items-start gap-3 rounded-xl border border-line-soft bg-surface-1 px-4 py-3 sm:mx-5 sm:mb-5">
-              <UserMinus
-                size={14}
-                className="mt-0.5 shrink-0 text-faint"
-                aria-hidden="true"
-              />
-              <div className="min-w-0">
-                <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-faint">
-                  Sitting out this round
-                </p>
-                <p className="mt-1 text-[13px] leading-relaxed text-soft">
-                  {sittingOutNames.join(', ')}
-                </p>
-              </div>
-            </div>
-          )}
-        </>
+      {!state.canGenerateRound && !readOnly && (
+        <p className="border-t border-line-soft bg-surface-0 px-4 py-2.5 text-[11px] leading-relaxed text-faint sm:px-5">
+          To start another game, record a result on one of the courts or add
+          waiting players — each court rotates as soon as it finishes.
+        </p>
       )}
     </section>
   );
@@ -251,14 +271,14 @@ export default function Session({
   busy,
   readOnly,
   onGenerate,
+  onStartCourt,
   onManual,
   onUndo,
   onSetWinner,
   onAddPlayer,
   onCourtLimitChange,
 }) {
-  const lastRound = state.rounds.at(-1) ?? null;
-  const history = state.rounds.slice(0, -1);
+  const inPlay = state.playingIds.length / state.playersPerGame;
   const remainingGames = state.totalGames - state.completedGames;
   const allLevel = state.balanced || state.rounds.length === 0;
   const courts = state.courts ?? 0;
@@ -270,13 +290,17 @@ export default function Session({
           icon={Users}
           label="In rotation"
           value={state.players.length}
-          hint={`${state.playersPerGame / 2}v${state.playersPerGame / 2} · ${state.gamesPerRound} ${state.gamesPerRound === 1 ? 'court' : 'courts'}`}
+          hint={`${state.playersPerGame / 2}v${state.playersPerGame / 2} · ${inPlay} ${
+            inPlay === 1 ? 'court' : 'courts'
+          } in play`}
         />
         <StatCard
           icon={Layers}
-          label="Rounds"
-          value={state.rounds.length}
-          hint={`${state.totalGames} ${state.totalGames === 1 ? 'game' : 'games'} scheduled`}
+          label="Games"
+          value={state.completedGames}
+          hint={`${state.totalGames} started · ${courts} ${
+            courts === 1 ? 'court' : 'courts'
+          }`}
         />
         <StatCard
           icon={ListChecks}
@@ -287,7 +311,7 @@ export default function Session({
               ? 'No games yet'
               : remainingGames === 0
                 ? 'All results recorded'
-                : `${remainingGames} still to record`
+                : `${remainingGames} in play`
           }
         />
         <StatCard
@@ -305,11 +329,12 @@ export default function Session({
       </div>
 
       <div className="mt-6 grid items-start gap-6 lg:grid-cols-[1fr_360px]">
-        <RoundSection
+        <CourtsSection
           state={state}
           busy={busy}
           readOnly={readOnly}
           onGenerate={onGenerate}
+          onStartCourt={onStartCourt}
           onManual={onManual}
           onUndo={onUndo}
           onSetWinner={onSetWinner}
@@ -322,7 +347,7 @@ export default function Session({
               <div>
                 <h2 className="font-display text-lg font-semibold">Courts</h2>
                 <p className="mt-0.5 text-[11px] text-faint">
-                  How many games run each round
+                  How many games run at once
                 </p>
               </div>
               <span className="badge">2v2</span>
@@ -341,7 +366,7 @@ export default function Session({
           <Standings
             players={state.players}
             minGames={state.minGames}
-            currentRound={lastRound}
+            playingIds={state.playingIds}
             busy={busy}
             readOnly={readOnly}
             onAddPlayer={onAddPlayer}
@@ -349,10 +374,10 @@ export default function Session({
         </aside>
       </div>
 
-      {history.length > 0 && (
+      {state.history.length > 0 && (
         <div className="mt-6">
           <History
-            rounds={history}
+            games={state.history}
             playerById={
               new Map(state.players.map((player) => [player.id, player]))
             }

@@ -98,6 +98,11 @@ export const api = {
     }),
   generateRound: (id) =>
     request(sessionPath(id, '/rounds'), { method: 'POST', sessionId: id }),
+  startCourt: (id, court) =>
+    request(sessionPath(id, `/courts/${court}/next`), {
+      method: 'POST',
+      sessionId: id,
+    }),
   createManualRound: (id, games) =>
     request(sessionPath(id, '/rounds/manual'), {
       method: 'POST',

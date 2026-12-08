@@ -7,9 +7,13 @@ rotates automatically. The gap stays at one game for players who start
 together, late arrivals are prioritized until they catch up, and full rotations
 end with every player on the same number of games.
 
+Courts run independently: when one court finishes, that court alone pulls the
+next four waiting players, even while the other courts are still mid-game. A
+court that finishes early never waits for the rest of the round.
+
 Prefer to run the court yourself? The host can also **build a round manually**:
-pick who plays on each court and who partners with whom, and anyone left out
-sits that round.
+pick who plays on each open court and who partners with whom, and anyone left
+out waits for the next rotation.
 
 Built with **React + Vite + Tailwind CSS** on the front end and **Express** on
 the back end. The front end is an installable **Progressive Web App** with an
@@ -122,22 +126,27 @@ Notes:
 1. **Fewest games first.** Round selection starts with the players who have
    played the least. Tied players take turns: each tied group rotates round
    by round, and the waiting list always shows the exact lineup coming next.
-2. **Mixed, balanced teams.** Partners are re-mixed every round. Within each
+2. **Independent courts.** Each court rotates on its own. Recording a result
+   frees that court immediately, so the next four waiting players can start
+   there while the other courts are still playing. Players on a court with an
+   undecided game are never picked again.
+3. **Mixed, balanced teams.** Partners are re-mixed every round. Within each
    game, every possible team split is scored by total wins, with repeated
    teammates penalized first, then repeated matchups, so sides stay competitive
    and pairings stay fresh.
-3. **Equal playing time.** Sit-outs rotate automatically. The gap between the
+4. **Equal playing time.** Sit-outs rotate automatically. The gap between the
    most and least games played stays at one for the starting lineup, and the
    app projects how many rounds remain until everyone is perfectly level.
-4. **Late arrivals welcome.** Add a player mid-session and they jump to the
+5. **Late arrivals welcome.** Add a player mid-session and they jump to the
    front of the line until they catch up.
-5. **Manual rounds.** Instead of auto-generating, the host can choose the
-   players and partners for each court. Duplicate picks are blocked, anyone
-   not selected sits the round, and the chosen lineup is saved like any other
-   round. The next round can still be generated automatically.
+6. **Manual rounds.** Instead of auto-generating, the host can choose the
+   players and partners for each open court. Duplicate picks are blocked,
+   players already on court are unavailable, anyone not selected waits for the
+   next rotation, and the chosen lineup is saved like any other round.
 
-Win/loss records count every player on the team. Win% only counts games with a
-recorded result; games played includes a round currently in play.
+Win/loss records count every player on the team. Win%, games played, and the
+fairness stats only count games with a recorded result — a game in play counts
+once its winner is decided.
 
 ## Data
 
@@ -146,7 +155,9 @@ Deleting that file starts everything fresh. In the UI:
 
 - **End session** clears rounds/results but keeps the lineup for the next night.
 - **Clear lineup** (lobby only) removes all players.
-- **Undo round** is available while a round has no recorded results.
+- **Undo last start** removes the most recent game batch while none of its
+  results are recorded. A result can be changed, but once a newer game starts
+  on that court the earlier result can no longer be cleared.
 
 Each session code is stored independently, so several groups can use the same
 server at once. There is no account system: anyone with a session code can
@@ -165,9 +176,10 @@ Writes require the host's `X-Session-Key` header; without it they return `403`.
 | POST   | `/api/sessions/:id/players`                 | Add a player (`{ name }`)                      |
 | DELETE | `/api/sessions/:id/players/:playerId`       | Remove a player (lobby only)                   |
 | POST   | `/api/sessions/:id/start`                   | Start a 2v2 session                            |
-| POST   | `/api/sessions/:id/rounds`                  | Generate the next round                        |
-| POST   | `/api/sessions/:id/rounds/manual`           | Build a round from chosen teams (`{ games }`)  |
-| DELETE | `/api/sessions/:id/rounds/last`             | Undo the latest unfinished round               |
+| POST   | `/api/sessions/:id/rounds`                  | Fill every open court that has four waiting players |
+| POST   | `/api/sessions/:id/courts/:court/next`      | Start the next game on one court               |
+| POST   | `/api/sessions/:id/rounds/manual`           | Build games from chosen teams (`{ games }`)    |
+| DELETE | `/api/sessions/:id/rounds/last`             | Undo the latest unfinished start               |
 | PATCH  | `/api/sessions/:id/games/:gameId`           | Set/clear a result (`{ winner }`)              |
 | PATCH  | `/api/sessions/:id/settings`                | Set the court limit (`{ courtLimit }`)         |
 | POST   | `/api/sessions/:id/reset`                   | End the session (`{ clearPlayers? }`)          |

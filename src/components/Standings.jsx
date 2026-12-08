@@ -5,7 +5,7 @@ import { initials } from '../lib/format.js';
 export default function Standings({
   players,
   minGames,
-  currentRound,
+  playingIds,
   busy,
   readOnly,
   onAddPlayer,
@@ -18,13 +18,7 @@ export default function Standings({
       a.name.localeCompare(b.name),
   );
 
-  const roundInPlay = Boolean(currentRound && !currentRound.completed);
-  const playingIds = new Set(
-    (currentRound?.games ?? []).flatMap((game) => [
-      ...game.teamA,
-      ...game.teamB,
-    ]),
-  );
+  const playingSet = new Set(playingIds ?? []);
 
   const handleSubmit = async (event) => {
     event.preventDefault();
@@ -56,9 +50,9 @@ export default function Standings({
 
         <div className="space-y-1">
           {sorted.map((player) => {
-            const playing = playingIds.has(player.id);
+            const isPlaying = playingSet.has(player.id);
             const firstInLine =
-              player.games === minGames && !(roundInPlay && playing);
+              player.games === minGames && !isPlaying;
             return (
               <div
                 key={player.id}
@@ -78,7 +72,7 @@ export default function Standings({
                   <span className="min-w-0 truncate break-all text-[13px] font-medium text-strong">
                     {player.name}
                   </span>
-                  {playing && (
+                  {isPlaying && (
                     <span
                       className="h-1.5 w-1.5 shrink-0 rounded-full bg-live-dot"
                       title="Playing now"

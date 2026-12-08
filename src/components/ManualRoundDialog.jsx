@@ -9,34 +9,46 @@ import {
   X,
 } from 'lucide-react';
 
-const blankGame = () => ({ teamA: ['', ''], teamB: ['', ''] });
+const blankGame = (court) => ({ court, teamA: ['', ''], teamB: ['', ''] });
 
 /**
- * Host-only editor for building the next round by hand: choose who plays on
- * each court and who partners with whom. Duplicate picks are impossible
- * because a player already used this round is disabled in the other slots.
- * Everyone left out sits the round.
+ * Host-only editor for starting games on the open courts by hand: choose who
+ * plays and who partners with whom. Players already on court are unavailable,
+ * duplicate picks are blocked, and everyone left out waits for a later court.
  */
 export default function ManualRoundDialog({ state, busy, onCancel, onStart }) {
-  const maxCourts = Math.max(1, state.courts ?? 1);
-  const [games, setGames] = useState(() =>
-    Array.from({ length: maxCourts }, blankGame),
+  const freeCourts = useMemo(
+    () =>
+      (state.courtsState ?? [])
+        .filter((entry) => !entry.inPlay)
+        .map((entry) => entry.court),
+    [state.courtsState],
   );
-
   const playersById = useMemo(
     () => new Map(state.players.map((player) => [player.id, player])),
     [state.players],
   );
 
-  // Keep the matchmaker's "fewest games first" order so the host sees the
-  // same queue the automatic generation would use.
-  const orderedPlayers = useMemo(
+  // The server queue already excludes players on court and is ordered by
+  // fewest games first, so it doubles as the available-player list.
+  const availablePlayers = useMemo(
     () =>
       (state.queue ?? [])
         .map((id) => playersById.get(id))
         .filter(Boolean),
     [state.queue, playersById],
   );
+
+  const initialGames = () => {
+    const perGame = state.playersPerGame ?? 4;
+    const fillable = Math.max(
+      1,
+      Math.min(freeCourts.length, Math.floor(availablePlayers.length / perGame)),
+    );
+    return freeCourts.slice(0, fillable).map(blankGame);
+  };
+
+  const [games, setGames] = useState(initialGames);
 
   useEffect(() => {
     const onKeyDown = (event) => {
@@ -64,10 +76,13 @@ export default function ManualRoundDialog({ state, busy, onCancel, onStart }) {
     );
   };
 
-  const addCourt = () =>
-    setGames((current) =>
-      current.length >= maxCourts ? current : [...current, blankGame()],
-    );
+  const remainingCourts = freeCourts.filter(
+    (court) => !games.some((game) => game.court === court),
+  );
+  const addCourt = () => {
+    if (remainingCourts.length === 0) return;
+    setGames((current) => [...current, blankGame(remainingCourts[0])]);
+  };
 
   const removeCourt = (index) =>
     setGames((current) =>
@@ -80,14 +95,18 @@ export default function ManualRoundDialog({ state, busy, onCancel, onStart }) {
     [...game.teamA, ...game.teamB].every(Boolean),
   );
   const canStart = allFilled && games.length > 0;
-  const sittingOut = orderedPlayers.filter(
+  const leftOut = availablePlayers.filter(
     (player) => !usedIds.has(player.id),
   );
 
   const handleStart = () => {
     if (!canStart || busy) return;
     onStart(
-      games.map((game) => ({ teamA: game.teamA, teamB: game.teamB })),
+      games.map((game) => ({
+        court: game.court,
+        teamA: game.teamA,
+        teamB: game.teamB,
+      })),
     );
   };
 
@@ -112,11 +131,11 @@ export default function ManualRoundDialog({ state, busy, onCancel, onStart }) {
                 id="manual-round-title"
                 className="font-display text-lg font-semibold"
               >
-                Build round {state.rounds.length + 1} manually
+                Build games manually
               </h2>
               <p className="mt-1 text-[13px] leading-relaxed text-muted">
-                Pick who plays and who partners up. Everyone left out sits this
-                round.
+                Pick who plays and who partners up on the open courts. Everyone
+                left out waits for a later rotation.
               </p>
             </div>
           </div>
@@ -135,12 +154,12 @@ export default function ManualRoundDialog({ state, busy, onCancel, onStart }) {
           <div className="space-y-4">
             {games.map((game, gameIndex) => (
               <section
-                key={gameIndex}
+                key={game.court}
                 className="rounded-xl border border-line-faint bg-surface-0 p-3.5 sm:p-4"
               >
                 <div className="flex items-center justify-between gap-2">
                   <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-faint">
-                    Court {gameIndex + 1}
+                    Court {game.court}
                   </p>
                   {games.length > 1 && (
                     <button
@@ -168,7 +187,7 @@ export default function ManualRoundDialog({ state, busy, onCancel, onStart }) {
                         </p>
                         <div className="mt-2 space-y-1.5">
                           {game[team].map((value, slotIndex) => {
-                            const options = orderedPlayers.filter(
+                            const options = availablePlayers.filter(
                               (player) =>
                                 !usedIds.has(player.id) || player.id === value,
                             );
@@ -185,7 +204,7 @@ export default function ManualRoundDialog({ state, busy, onCancel, onStart }) {
                                     event.target.value,
                                   )
                                 }
-                                aria-label={`Court ${gameIndex + 1} ${label} player ${slotIndex + 1}`}
+                                aria-label={`Court ${game.court} ${label} player ${slotIndex + 1}`}
                                 className={`input py-2 text-[13px] ${
                                   value ? 'text-strong' : 'text-faint'
                                 }`}
@@ -212,30 +231,30 @@ export default function ManualRoundDialog({ state, busy, onCancel, onStart }) {
             <button
               type="button"
               onClick={addCourt}
-              disabled={busy || games.length >= maxCourts}
+              disabled={busy || remainingCourts.length === 0}
               className="btn-ghost px-3 py-2 text-xs"
             >
               <Plus size={14} aria-hidden="true" />
               Add court
             </button>
             <span className="text-[11px] text-faint">
-              {games.length} of {maxCourts}{' '}
-              {maxCourts === 1 ? 'court' : 'courts'}
+              {games.length} of {freeCourts.length} open{' '}
+              {freeCourts.length === 1 ? 'court' : 'courts'}
             </span>
           </div>
 
           <div className="mt-4 rounded-xl border border-line-soft bg-surface-0 px-4 py-3">
             <p className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.16em] text-faint">
               <UserMinus size={12} aria-hidden="true" />
-              Sitting out
+              Left out
             </p>
-            {sittingOut.length === 0 ? (
+            {leftOut.length === 0 ? (
               <p className="mt-1 text-[12px] text-muted">
-                Everyone is on court.
+                Nobody — every waiting player is picked.
               </p>
             ) : (
               <p className="mt-1 text-[12px] leading-relaxed text-muted">
-                {sittingOut.map((player) => player.name).join(', ')}
+                {leftOut.map((player) => player.name).join(', ')}
               </p>
             )}
           </div>
@@ -243,7 +262,7 @@ export default function ManualRoundDialog({ state, busy, onCancel, onStart }) {
 
         <div className="flex items-center justify-between gap-3 border-t border-line-faint px-4 py-4 sm:px-5">
           <span className="text-[11px] text-faint">
-            {usedIds.size}/{state.players.length} players picked
+            {usedIds.size}/{availablePlayers.length} waiting players picked
           </span>
           <div className="flex gap-2">
             <button
@@ -260,7 +279,7 @@ export default function ManualRoundDialog({ state, busy, onCancel, onStart }) {
               onClick={handleStart}
               disabled={busy || !canStart}
               title={
-                canStart ? undefined : 'Fill every team slot to start the round'
+                canStart ? undefined : 'Fill every team slot to start the games'
               }
             >
               {busy ? (
@@ -272,7 +291,7 @@ export default function ManualRoundDialog({ state, busy, onCancel, onStart }) {
               ) : (
                 <Swords size={15} aria-hidden="true" />
               )}
-              Start round {state.rounds.length + 1}
+              Start {games.length === 1 ? 'game' : `${games.length} games`}
             </button>
           </div>
         </div>

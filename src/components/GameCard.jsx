@@ -1,4 +1,4 @@
-import { Check, RotateCcw, Trophy } from 'lucide-react';
+import { Check, RotateCcw, SkipForward, Trophy } from 'lucide-react';
 
 function TeamPanel({
   label,
@@ -64,20 +64,24 @@ function TeamPanel({
 
 export default function GameCard({
   game,
+  court,
   index,
   playerById,
   busy,
   readOnly,
   onSetWinner,
+  onNext,
+  canNext = false,
 }) {
   const winner = game.winner;
   const decided = winner === 'A' || winner === 'B';
+  const courtNumber = court ?? index + 1;
 
   return (
     <article className="rounded-xl border border-line-faint bg-surface-0 p-3.5 sm:p-4">
       <div className="flex items-center justify-between gap-2">
         <span className="text-[10px] font-semibold uppercase tracking-[0.2em] text-faint">
-          Court {index + 1}
+          Court {courtNumber}
         </span>
         {decided ? (
           <span className="badge-lime">
@@ -85,7 +89,7 @@ export default function GameCard({
             Team {winner} wins
           </span>
         ) : (
-          <span className="text-[10px] text-ghost">Awaiting result</span>
+          <span className="text-[10px] text-ghost">In play</span>
         )}
       </div>
 
@@ -126,15 +130,33 @@ export default function GameCard({
               : 'Tap a team to set the winner'}
         </p>
         {decided && (
-          <button
-            type="button"
-            onClick={() => onSetWinner(game.id, null)}
-            disabled={busy || readOnly}
-            className="inline-flex min-h-9 min-w-12 items-center justify-center gap-1 rounded-lg px-1.5 text-[10px] font-medium text-faint transition hover:text-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--line-bright)] disabled:opacity-40"
-          >
-            <RotateCcw size={10} aria-hidden="true" />
-            Undo
-          </button>
+          <div className="flex items-center gap-1.5">
+            {onNext && (
+              <button
+                type="button"
+                onClick={onNext}
+                disabled={busy || readOnly || !canNext}
+                title={
+                  canNext
+                    ? `Start the next game on court ${courtNumber}`
+                    : 'Needs four waiting players'
+                }
+                className="inline-flex min-h-9 items-center justify-center gap-1 rounded-lg border border-accent bg-accent-wash px-2.5 text-[10px] font-semibold text-accent transition hover:bg-accent-wash-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--focus-accent)] disabled:opacity-40"
+              >
+                <SkipForward size={11} aria-hidden="true" />
+                Next game
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => onSetWinner(game.id, null)}
+              disabled={busy || readOnly}
+              className="inline-flex min-h-9 min-w-12 items-center justify-center gap-1 rounded-lg px-1.5 text-[10px] font-medium text-faint transition hover:text-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--line-bright)] disabled:opacity-40"
+            >
+              <RotateCcw size={10} aria-hidden="true" />
+              Undo
+            </button>
+          </div>
         )}
       </div>
     </article>

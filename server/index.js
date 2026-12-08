@@ -4,6 +4,7 @@ import path from 'node:path';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import {
+  activeCourtNumbers,
   buildManualRound,
   buildView,
   createRound,
@@ -499,25 +500,21 @@ app.post(
       if (!state.started) {
         return res.status(409).json({ error: 'Start a session first.' });
       }
-
-      const lastRound = state.rounds.at(-1);
-      if (
-        lastRound &&
-        lastRound.games.some(
-          (game) => game.winner !== 'A' && game.winner !== 'B',
-        )
-      ) {
-        return res.status(409).json({
-          error: 'Record all results for the current round first.',
-        });
-      }
       if (state.players.length < PLAYERS_PER_GAME) {
         return res.status(400).json({
           error: `You need at least ${PLAYERS_PER_GAME} players to build a round.`,
         });
       }
 
-      state.rounds.push(createRound(state));
+      const round = createRound(state);
+      if (!round) {
+        return res.status(409).json({
+          error:
+            'No open court has four waiting players right now. Record a result or add players first.',
+        });
+      }
+
+      state.rounds.push(round);
       await persistSession(req.sessionRecord);
       return sendState(res, 201, req.sessionRecord);
     } catch (error) {
@@ -535,18 +532,6 @@ app.post(
       const { state } = req.sessionRecord;
       if (!state.started) {
         return res.status(409).json({ error: 'Start a session first.' });
-      }
-
-      const lastRound = state.rounds.at(-1);
-      if (
-        lastRound &&
-        lastRound.games.some(
-          (game) => game.winner !== 'A' && game.winner !== 'B',
-        )
-      ) {
-        return res.status(409).json({
-          error: 'Record all results for the current round first.',
-        });
       }
       if (state.players.length < PLAYERS_PER_GAME) {
         return res.status(400).json({
@@ -570,6 +555,14 @@ app.post(
           } right now.`,
         });
       }
+      for (const game of games) {
+        const court = Number(game?.court);
+        if (!Number.isInteger(court) || court < 1 || court > maxCourts) {
+          return res.status(400).json({
+            error: `Court numbers must be between 1 and ${maxCourts}.`,
+          });
+        }
+      }
 
       const result = buildManualRound(state, games);
       if (result.error) {
@@ -577,6 +570,54 @@ app.post(
       }
 
       state.rounds.push(result.round);
+      await persistSession(req.sessionRecord);
+      return sendState(res, 201, req.sessionRecord);
+    } catch (error) {
+      return next(error);
+    }
+  },
+);
+
+app.post(
+  '/api/sessions/:id/courts/:court/next',
+  sessionGuard,
+  requireCreator,
+  async (req, res, next) => {
+    try {
+      const { state } = req.sessionRecord;
+      if (!state.started) {
+        return res.status(409).json({ error: 'Start a session first.' });
+      }
+      if (state.players.length < PLAYERS_PER_GAME) {
+        return res.status(400).json({
+          error: `You need at least ${PLAYERS_PER_GAME} players to build a round.`,
+        });
+      }
+
+      const court = Number(req.params.court);
+      const maxCourts = effectiveCourts(
+        state.players,
+        state.playersPerGame,
+        state.courtLimit,
+      );
+      if (!Number.isInteger(court) || court < 1 || court > maxCourts) {
+        return res.status(400).json({ error: 'That court is not available.' });
+      }
+      if (activeCourtNumbers(state.rounds).has(court)) {
+        return res.status(409).json({
+          error: `Court ${court} still has a game in play.`,
+        });
+      }
+
+      const round = createRound(state, [court]);
+      if (!round) {
+        return res.status(409).json({
+          error:
+            'That court needs four waiting players. Record another result or add players first.',
+        });
+      }
+
+      state.rounds.push(round);
       await persistSession(req.sessionRecord);
       return sendState(res, 201, req.sessionRecord);
     } catch (error) {
@@ -630,14 +671,33 @@ app.patch(
       }
 
       for (const round of state.rounds) {
-        const game = round.games.find(
+        const index = round.games.findIndex(
           (entry) => entry.id === req.params.gameId,
         );
-        if (game) {
-          game.winner = winner;
-          await persistSession(req.sessionRecord);
-          return sendState(res, 200, req.sessionRecord);
+        if (index === -1) continue;
+
+        const game = round.games[index];
+        const court = game.court ?? index + 1;
+
+        // Once a newer game starts on the same court, its predecessor is
+        // history — restoring it would put two games on one court.
+        if (winner === null) {
+          const latestByCourt = new Map();
+          for (const entryRound of state.rounds) {
+            (entryRound.games ?? []).forEach((entry, entryIndex) => {
+              latestByCourt.set(entry.court ?? entryIndex + 1, entry.id);
+            });
+          }
+          if (latestByCourt.get(court) !== game.id) {
+            return res.status(409).json({
+              error: 'A newer game has already started on this court.',
+            });
+          }
         }
+
+        game.winner = winner;
+        await persistSession(req.sessionRecord);
+        return sendState(res, 200, req.sessionRecord);
       }
 
       return res.status(404).json({ error: 'Game not found.' });
@@ -678,24 +738,29 @@ app.post(
         const nameById = new Map(
           view.players.map((player) => [player.id, player.name]),
         );
-        const history = state.rounds.map((round, roundIndex) => ({
-          number: round.number ?? roundIndex + 1,
-          games: (round.games ?? []).map((game, gameIndex) => ({
-            court: gameIndex + 1,
-            teamA: (game.teamA ?? []).map(
-              (id) => nameById.get(id) ?? 'Unknown',
-            ),
-            teamB: (game.teamB ?? []).map(
-              (id) => nameById.get(id) ?? 'Unknown',
-            ),
-            winner:
-              game.winner === 'A' || game.winner === 'B' ? game.winner : null,
-          })),
-        }));
+        const history = state.rounds
+          .map((round, roundIndex) => ({
+            number: round.number ?? roundIndex + 1,
+            games: (round.games ?? [])
+              .filter(
+                (game) => game.winner === 'A' || game.winner === 'B',
+              )
+              .map((game, gameIndex) => ({
+                court: game.court ?? gameIndex + 1,
+                teamA: (game.teamA ?? []).map(
+                  (id) => nameById.get(id) ?? 'Unknown',
+                ),
+                teamB: (game.teamB ?? []).map(
+                  (id) => nameById.get(id) ?? 'Unknown',
+                ),
+                winner: game.winner,
+              })),
+          }))
+          .filter((round) => round.games.length > 0);
         req.sessionRecord.lastResult = {
           endedAt: new Date().toISOString(),
-          rounds: state.rounds.length,
-          totalGames: view.totalGames,
+          rounds: history.length,
+          totalGames: view.completedGames,
           maxWins: Math.max(...standings.map((player) => player.wins)),
           standings,
           history,

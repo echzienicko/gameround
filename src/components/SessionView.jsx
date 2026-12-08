@@ -140,6 +140,8 @@ export default function SessionView({ sessionId }) {
     run(() => api.removePlayer(sessionId, playerId));
   const handleStart = () => run(() => api.startSession(sessionId));
   const handleGenerate = () => run(() => api.generateRound(sessionId));
+  const handleStartCourt = (court) =>
+    run(() => api.startCourt(sessionId, court));
   const handleManualStart = async (games) => {
     const ok = await run(() => api.createManualRound(sessionId, games));
     if (ok) setManualOpen(false);
@@ -283,6 +285,7 @@ export default function SessionView({ sessionId }) {
             busy={busy}
             readOnly={readOnly}
             onGenerate={handleGenerate}
+            onStartCourt={handleStartCourt}
             onManual={() => setManualOpen(true)}
             onUndo={handleUndo}
             onSetWinner={handleSetWinner}
