@@ -8,9 +8,25 @@ together, late arrivals are prioritized until they catch up, and full rotations
 end with every player on the same number of games.
 
 Built with **React + Vite + Tailwind CSS** on the front end and **Express** on
-the back end. Stats are saved server-side in a JSON file, so every device
-pointed at the app shares the same session. The front end is an installable
-**Progressive Web App** with an offline app shell.
+the back end. The front end is an installable **Progressive Web App** with an
+offline app shell.
+
+## Hosting and joining
+
+The landing page offers two roles:
+
+- **Host a session** — creates a session with a random join code (shown in the
+  URL as `#/s/CODE`). The host device gets a secret creator key stored in its
+  browser and has full control: add players, start rounds, record winners,
+  change courts, and end the session. A **Copy link** button in the header
+  shares the read-only join URL.
+- **Join a session** — enter the code (or open the shared link) to follow the
+  session live. Guests are strictly read-only and see the host's changes
+  within a few seconds.
+
+Sessions are stored server-side — in a JSON file by default, or in Upstash
+Redis when configured (see below). Session codes are intentionally
+unguessable: the 8-character code plus the 256-bit host key.
 
 ## Run it
 

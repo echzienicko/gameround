@@ -95,7 +95,14 @@ function FairnessCard({ state }) {
   );
 }
 
-function RoundSection({ state, busy, onGenerate, onUndo, onSetWinner }) {
+function RoundSection({
+  state,
+  busy,
+  readOnly,
+  onGenerate,
+  onUndo,
+  onSetWinner,
+}) {
   const { rounds, players, playersPerGame } = state;
   const lastRound = rounds.at(-1) ?? null;
   const playerById = new Map(players.map((player) => [player.id, player]));
@@ -124,7 +131,7 @@ function RoundSection({ state, busy, onGenerate, onUndo, onSetWinner }) {
         </div>
 
         <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
-          {state.canUndoRound && (
+          {state.canUndoRound && !readOnly && (
             <button
               type="button"
               onClick={onUndo}
@@ -138,12 +145,14 @@ function RoundSection({ state, busy, onGenerate, onUndo, onSetWinner }) {
           <button
             type="button"
             onClick={onGenerate}
-            disabled={busy || !state.canGenerateRound}
+            disabled={busy || readOnly || !state.canGenerateRound}
             className="btn-primary flex-1 sm:flex-none"
             title={
-              !state.canGenerateRound
-                ? 'Record every result before generating the next round'
-                : undefined
+              readOnly
+                ? 'Only the host can generate rounds'
+                : !state.canGenerateRound
+                  ? 'Record every result before generating the next round'
+                  : undefined
             }
           >
             {busy ? (
@@ -190,6 +199,7 @@ function RoundSection({ state, busy, onGenerate, onUndo, onSetWinner }) {
                 index={index}
                 playerById={playerById}
                 busy={busy}
+                readOnly={readOnly}
                 onSetWinner={onSetWinner}
               />
             ))}
@@ -221,6 +231,7 @@ function RoundSection({ state, busy, onGenerate, onUndo, onSetWinner }) {
 export default function Session({
   state,
   busy,
+  readOnly,
   onGenerate,
   onUndo,
   onSetWinner,
@@ -278,6 +289,7 @@ export default function Session({
         <RoundSection
           state={state}
           busy={busy}
+          readOnly={readOnly}
           onGenerate={onGenerate}
           onUndo={onUndo}
           onSetWinner={onSetWinner}
@@ -300,7 +312,7 @@ export default function Session({
                 players={state.players.length}
                 courts={courts}
                 courtLimit={state.courtLimit}
-                busy={busy}
+                busy={busy || readOnly}
                 onChange={onCourtLimitChange}
               />
             </div>
@@ -311,6 +323,7 @@ export default function Session({
             minGames={state.minGames}
             currentRound={lastRound}
             busy={busy}
+            readOnly={readOnly}
             onAddPlayer={onAddPlayer}
           />
         </aside>

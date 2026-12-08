@@ -15,6 +15,7 @@ const PLAYERS_PER_GAME = 4;
 export default function Lobby({
   state,
   busy,
+  readOnly,
   onAddPlayer,
   onRemovePlayer,
   onStart,
@@ -65,7 +66,7 @@ export default function Lobby({
               <h2 className="font-display text-lg font-semibold">Players</h2>
               <span className="badge">{playerCount}</span>
             </div>
-            {playerCount > 0 && (
+            {playerCount > 0 && !readOnly && (
               <button
                 type="button"
                 onClick={onClearPlayers}
@@ -89,16 +90,20 @@ export default function Lobby({
                   value={name}
                   onChange={(event) => setName(event.target.value)}
                   maxLength={40}
-                  placeholder="Add a player name…"
+                  placeholder={
+                    readOnly
+                      ? 'Only the host can add players'
+                      : 'Add a player name…'
+                  }
                   aria-label="Player name"
                   className="input pl-10"
-                  disabled={busy}
+                  disabled={busy || readOnly}
                 />
               </div>
               <button
                 type="submit"
                 className="btn-primary shrink-0"
-                disabled={busy || !name.trim()}
+                disabled={busy || readOnly || !name.trim()}
               >
                 <Plus size={16} aria-hidden="true" />
                 Add
@@ -137,7 +142,9 @@ export default function Lobby({
                       onClick={() => onRemovePlayer(player.id)}
                       disabled={busy}
                       aria-label={`Remove ${player.name}`}
-                      className="icon-btn opacity-60 group-hover:opacity-100"
+                      className={`icon-btn group-hover:opacity-100 ${
+                        readOnly ? 'hidden' : 'opacity-60'
+                      }`}
                     >
                       <X size={14} />
                     </button>
@@ -176,7 +183,7 @@ export default function Lobby({
                 players={playerCount}
                 courts={courts}
                 courtLimit={state.courtLimit}
-                busy={busy}
+                busy={busy || readOnly}
                 onChange={onCourtLimitChange}
               />
             </div>
@@ -212,8 +219,9 @@ export default function Lobby({
             <button
               type="button"
               onClick={() => onStart()}
-              disabled={busy || !enoughPlayers}
+              disabled={busy || readOnly || !enoughPlayers}
               className="btn-primary mt-4 w-full"
+              title={readOnly ? 'Only the host can start the session' : undefined}
             >
               Start session
               <ArrowRight size={16} aria-hidden="true" />

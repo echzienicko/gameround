@@ -7,15 +7,22 @@ function TeamPanel({
   isWinner,
   isDecided,
   busy,
+  readOnly,
   onPick,
 }) {
   return (
     <button
       type="button"
       onClick={onPick}
-      disabled={busy}
+      disabled={busy || readOnly}
       aria-pressed={isWinner}
-      title={isWinner ? `Clear the ${label} result` : `Mark ${label} as winner`}
+      title={
+        readOnly
+          ? undefined
+          : isWinner
+            ? `Clear the ${label} result`
+            : `Mark ${label} as winner`
+      }
       className={`w-full rounded-xl border p-2.5 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--focus-accent)] disabled:opacity-60 sm:p-3 ${
         isWinner
           ? 'border-accent-strong bg-accent-wash-strong shadow-[0_0_24px_-12px_rgba(190,242,100,0.5)]'
@@ -60,6 +67,7 @@ export default function GameCard({
   index,
   playerById,
   busy,
+  readOnly,
   onSetWinner,
 }) {
   const winner = game.winner;
@@ -89,6 +97,7 @@ export default function GameCard({
           isWinner={winner === 'A'}
           isDecided={decided}
           busy={busy}
+          readOnly={readOnly}
           onPick={() => onSetWinner(game.id, winner === 'A' ? null : 'A')}
         />
         <div className="grid items-center justify-center px-0.5">
@@ -103,6 +112,7 @@ export default function GameCard({
           isWinner={winner === 'B'}
           isDecided={decided}
           busy={busy}
+          readOnly={readOnly}
           onPick={() => onSetWinner(game.id, winner === 'B' ? null : 'B')}
         />
       </div>
@@ -111,13 +121,15 @@ export default function GameCard({
         <p className="text-[10px] text-ghost">
           {decided
             ? `Team ${winner} takes the court`
-            : 'Tap a team to set the winner'}
+            : readOnly
+              ? 'Waiting for the result…'
+              : 'Tap a team to set the winner'}
         </p>
         {decided && (
           <button
             type="button"
             onClick={() => onSetWinner(game.id, null)}
-            disabled={busy}
+            disabled={busy || readOnly}
             className="inline-flex min-h-9 min-w-12 items-center justify-center gap-1 rounded-lg px-1.5 text-[10px] font-medium text-faint transition hover:text-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--line-bright)] disabled:opacity-40"
           >
             <RotateCcw size={10} aria-hidden="true" />

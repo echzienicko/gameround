@@ -62,13 +62,13 @@ export default defineConfig({
         runtimeCaching: [
           {
             urlPattern: ({ url, sameOrigin }) =>
-              sameOrigin && url.pathname === '/api/state',
+              sameOrigin && /\/api\/sessions\/[^/]+$/.test(url.pathname),
             handler: 'NetworkFirst',
             options: {
-              cacheName: 'api-state',
+              cacheName: 'api-session',
               networkTimeoutSeconds: 3,
               expiration: {
-                maxEntries: 1,
+                maxEntries: 8,
                 maxAgeSeconds: 60 * 60 * 24,
               },
               cacheableResponse: { statuses: [200] },

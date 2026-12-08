@@ -1,9 +1,54 @@
-async function request(path, { method = 'GET', body } = {}) {
+const keyStore = (id) => `gameround:key:${id}`;
+const recentStore = 'gameround:recent-sessions';
+
+export function getSessionKey(id) {
+  try {
+    return localStorage.getItem(keyStore(id));
+  } catch {
+    return null;
+  }
+}
+
+export function saveSessionKey(id, key) {
+  try {
+    localStorage.setItem(keyStore(id), key);
+  } catch {
+    // Private mode can block storage; the session still works this tab.
+  }
+}
+
+export function rememberSession(id, role) {
+  try {
+    const raw = JSON.parse(localStorage.getItem(recentStore) ?? '[]');
+    const next = [
+      { id, role, at: Date.now() },
+      ...raw.filter((entry) => entry.id !== id),
+    ].slice(0, 8);
+    localStorage.setItem(recentStore, JSON.stringify(next));
+  } catch {
+    // Non-fatal.
+  }
+}
+
+export function getRecentSessions() {
+  try {
+    return JSON.parse(localStorage.getItem(recentStore) ?? '[]');
+  } catch {
+    return [];
+  }
+}
+
+async function request(path, { method = 'GET', body, sessionId } = {}) {
   let response;
   try {
+    const headers = body ? { 'Content-Type': 'application/json' } : {};
+    if (sessionId) {
+      const key = getSessionKey(sessionId);
+      if (key) headers['X-Session-Key'] = key;
+    }
     response = await fetch(path, {
       method,
-      headers: body ? { 'Content-Type': 'application/json' } : undefined,
+      headers,
       body: body ? JSON.stringify(body) : undefined,
     });
   } catch {
@@ -26,22 +71,50 @@ async function request(path, { method = 'GET', body } = {}) {
   return data;
 }
 
+const sessionPath = (id, suffix = '') =>
+  `/api/sessions/${encodeURIComponent(id)}${suffix}`;
+
 export const api = {
-  getState: () => request('/api/state'),
-  addPlayer: (name) =>
-    request('/api/players', { method: 'POST', body: { name } }),
-  removePlayer: (id) =>
-    request(`/api/players/${encodeURIComponent(id)}`, { method: 'DELETE' }),
-  startSession: () => request('/api/start', { method: 'POST' }),
-  setCourtLimit: (courtLimit) =>
-    request('/api/settings', { method: 'PATCH', body: { courtLimit } }),
-  generateRound: () => request('/api/rounds', { method: 'POST' }),
-  undoRound: () => request('/api/rounds/last', { method: 'DELETE' }),
-  setWinner: (gameId, winner) =>
-    request(`/api/games/${encodeURIComponent(gameId)}`, {
+  createSession: () => request('/api/sessions', { method: 'POST' }),
+  getSession: (id) => request(sessionPath(id), { sessionId: id }),
+  addPlayer: (id, name) =>
+    request(sessionPath(id, '/players'), {
+      method: 'POST',
+      body: { name },
+      sessionId: id,
+    }),
+  removePlayer: (id, playerId) =>
+    request(sessionPath(id, `/players/${encodeURIComponent(playerId)}`), {
+      method: 'DELETE',
+      sessionId: id,
+    }),
+  startSession: (id) =>
+    request(sessionPath(id, '/start'), { method: 'POST', sessionId: id }),
+  setCourtLimit: (id, courtLimit) =>
+    request(sessionPath(id, '/settings'), {
+      method: 'PATCH',
+      body: { courtLimit },
+      sessionId: id,
+    }),
+  generateRound: (id) =>
+    request(sessionPath(id, '/rounds'), { method: 'POST', sessionId: id }),
+  undoRound: (id) =>
+    request(sessionPath(id, '/rounds/last'), {
+      method: 'DELETE',
+      sessionId: id,
+    }),
+  setWinner: (id, gameId, winner) =>
+    request(sessionPath(id, `/games/${encodeURIComponent(gameId)}`), {
       method: 'PATCH',
       body: { winner },
+      sessionId: id,
     }),
-  reset: (clearPlayers = false) =>
-    request('/api/reset', { method: 'POST', body: { clearPlayers } }),
+  reset: (id, clearPlayers = false) =>
+    request(sessionPath(id, '/reset'), {
+      method: 'POST',
+      body: { clearPlayers },
+      sessionId: id,
+    }),
+  legacyStatus: () => request('/api/legacy-status'),
+  migrateLegacy: () => request('/api/legacy-migrate', { method: 'POST' }),
 };

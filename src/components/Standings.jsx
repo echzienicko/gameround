@@ -7,6 +7,7 @@ export default function Standings({
   minGames,
   currentRound,
   busy,
+  readOnly,
   onAddPlayer,
 }) {
   const [name, setName] = useState('');
@@ -112,39 +113,45 @@ export default function Standings({
         games.
       </p>
 
-      <form
-        onSubmit={handleSubmit}
-        className="mt-4 border-t border-line-soft pt-3.5"
-      >
-        <label
-          htmlFor="late-player"
-          className="text-[10px] font-semibold uppercase tracking-[0.14em] text-faint"
-        >
-          Late arrival?
-        </label>
-        <div className="mt-1.5 flex gap-1.5">
-          <input
-            id="late-player"
-            value={name}
-            onChange={(event) => setName(event.target.value)}
-            maxLength={40}
-            placeholder="Add a player…"
-            className="input px-2.5 py-1.5 text-xs"
-            disabled={busy}
-          />
-          <button
-            type="submit"
-            className="btn-ghost shrink-0 px-2.5 py-1.5"
-            disabled={busy || !name.trim()}
-            aria-label="Add player"
-          >
-            <Plus size={14} aria-hidden="true" />
-          </button>
-        </div>
-        <p className="mt-1.5 text-[10px] text-ghost">
-          They&apos;ll get priority until they catch up.
+      {readOnly ? (
+        <p className="mt-4 border-t border-line-soft pt-3.5 text-[11px] leading-relaxed text-ghost">
+          Late arrivals are added by the host.
         </p>
-      </form>
+      ) : (
+        <form
+          onSubmit={handleSubmit}
+          className="mt-4 border-t border-line-soft pt-3.5"
+        >
+          <label
+            htmlFor="late-player"
+            className="text-[10px] font-semibold uppercase tracking-[0.14em] text-faint"
+          >
+            Late arrival?
+          </label>
+          <div className="mt-1.5 flex gap-1.5">
+            <input
+              id="late-player"
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+              maxLength={40}
+              placeholder="Add a player…"
+              className="input px-2.5 py-1.5 text-xs"
+              disabled={busy}
+            />
+            <button
+              type="submit"
+              className="btn-ghost shrink-0 px-2.5 py-1.5"
+              disabled={busy || !name.trim()}
+              aria-label="Add player"
+            >
+              <Plus size={14} aria-hidden="true" />
+            </button>
+          </div>
+          <p className="mt-1.5 text-[10px] text-ghost">
+            They&apos;ll get priority until they catch up.
+          </p>
+        </form>
+      )}
     </section>
   );
 }
